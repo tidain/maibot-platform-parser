@@ -4,5 +4,5 @@ __pycache__/
 data/
 cookies/
 *.log
-config.toml
+/config.toml
 test_data/

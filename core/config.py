@@ -58,6 +58,7 @@ class PluginConfig:
         data_dir: Path,
         enabled_platforms: list[str],
         proxy: str | None = None,
+        cache_dir: Path | None = None,
         source_max_size: int = 80,
         source_max_minute: int = 8,
         debounce_interval: int = 120,
@@ -126,7 +127,7 @@ class PluginConfig:
         self.max_size = source_max_size * 1024 * 1024
 
         self.data_dir = data_dir
-        self.cache_dir = data_dir / "cache"
+        self.cache_dir = cache_dir or (data_dir / "cache")
         self.cookie_dir = data_dir / "cookies"
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.cookie_dir.mkdir(parents=True, exist_ok=True)

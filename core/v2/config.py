@@ -108,6 +108,7 @@ class PluginConfig:
         use_proxy_platforms: Iterable[str] = (),
         cookies: dict[str, str] | None = None,
         proxy: str | None = None,
+        cache_dir: Path | None = None,
         common_timeout: int = 30,
         download_timeout: int = 120,
         download_retry_times: int = 1,
@@ -118,7 +119,7 @@ class PluginConfig:
         parser_extra: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         self.data_dir = data_dir
-        self.temp_dir = data_dir / "cache"
+        self.temp_dir = cache_dir or (data_dir / "cache")
         self.cookie_dir = data_dir / "cookies"
         self.temp_dir.mkdir(parents=True, exist_ok=True)
         self.cookie_dir.mkdir(parents=True, exist_ok=True)

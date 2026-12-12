@@ -338,8 +338,10 @@ bot_uin = ""                # 发送合并转发节点时使用的 bot QQ
 
 ## 数据存储与凭据安全
 
-- **Cookie 明文存储**：各平台 Cookie 和 B站登录凭据（含 `SESSDATA` 等敏感字段）会以明文 JSON 形式写入插件数据目录 `data/cookies/`（如 `data/cookies/bilibili_credential.json`）。
-- **权限隔离建议**：请确保运行 MaiBot 的服务器/容器对该数据目录设置了合理的文件系统权限，避免其他用户或进程读取。生产环境建议以独立低权限用户运行，并对 `data/cookies/` 目录设置 `600`/`700` 权限。
+- **目录约定**：按 MaiBot 插件规范，持久化凭据存放在 Host 注入的 `ctx.paths.data_dir`（默认 `data/plugins/<插件ID>/`），下载缓存存放在 `ctx.paths.runtime_dir`（默认 `temp/plugins/<插件ID>/`），插件不再自行拼接宿主根目录。
+- **旧版数据迁移**：若检测到旧版 `<宿主>/data/multi_platform_parser/cookies/`，首次加载时会把 Cookie 复制到新目录，之后不再读取旧路径。
+- **Cookie 明文存储**：各平台 Cookie 和 B站登录凭据（含 `SESSDATA` 等敏感字段）会以明文 JSON 形式写入 `data_dir/cookies/`（如 `bilibili_credential.json`）。
+- **权限隔离建议**：请确保运行 MaiBot 的服务器/容器对该数据目录设置了合理的文件系统权限，避免其他用户或进程读取。生产环境建议以独立低权限用户运行，并对 `cookies/` 目录设置 `600`/`700` 权限。
 - 这些凭据是解析器类插件功能所需（用于访问需要登录的平台内容），无法避免落盘，请妥善管理。
 
 ## ⚠️ 免责声明

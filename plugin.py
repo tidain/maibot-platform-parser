@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import re
+import shutil
 import sys
 import time
 import urllib.parse
@@ -35,8 +36,8 @@ class PluginSectionConfig(PluginConfigBase):
     __ui_order__ = 0
 
     name: str = Field(default="multi_platform_parser", description="插件名称", json_schema_extra={"hidden": True})
-    config_version: str = Field(default="1.11.0", description="配置文件版本", json_schema_extra={"hidden": True})
-    version: str = Field(default="1.11.0", description="插件版本", json_schema_extra={"hidden": True})
+    config_version: str = Field(default="1.12.0", description="配置文件版本", json_schema_extra={"hidden": True})
+    version: str = Field(default="1.12.0", description="插件版本", json_schema_extra={"hidden": True})
     enabled: bool = Field(default=True, description="是否启用插件", json_schema_extra={"label": "启用插件", "hint": "关闭后插件完全停止工作", "order": 0})
     admin_qqs: list[str] = Field(default_factory=list, description="管理员QQ号列表", json_schema_extra={"label": "管理员QQ号", "hint": "只有管理员可以使用开启/关闭解析和登录B站命令，支持多个QQ号", "order": 1})
 
@@ -251,6 +252,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
 
         v2_cfg = V2PluginConfig(
             data_dir=self._data_dir(),
+            cache_dir=self._runtime_dir(),
             enabled_platforms=self._v2_enabled_platforms(),
             use_proxy_platforms=self._v2_proxy_platforms(),
             cookies=self._v2_cookies(),
@@ -343,7 +345,34 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         }
 
     def _data_dir(self) -> Path:
-        return Path(__file__).resolve().parents[2] / "data" / "multi_platform_parser"
+        """插件持久化目录，由 Host 注入到 ctx.paths.data_dir。"""
+        data_dir = Path(self.ctx.paths.data_dir)
+        data_dir.mkdir(parents=True, exist_ok=True)
+        self._migrate_legacy_cookies(data_dir)
+        return data_dir
+
+    def _runtime_dir(self) -> Path:
+        """插件运行时缓存目录，由 Host 注入到 ctx.paths.runtime_dir。"""
+        cache_dir = Path(self.ctx.paths.runtime_dir)
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        return cache_dir
+
+    def _migrate_legacy_cookies(self, data_dir: Path) -> None:
+        """把旧版写在宿主 data/ 根目录下的 Cookie 复制到插件数据目录，仅执行一次。"""
+        legacy = (
+            Path(__file__).resolve().parents[2]
+            / "data"
+            / "multi_platform_parser"
+            / "cookies"
+        )
+        target = data_dir / "cookies"
+        if target.exists() or not legacy.is_dir():
+            return
+        try:
+            shutil.copytree(legacy, target)
+            self.ctx.logger.info("已将旧版 Cookie 迁移到插件数据目录: %s", target)
+        except OSError as exc:
+            self.ctx.logger.warning("旧版 Cookie 迁移失败: %s", exc)
 
     async def on_unload(self) -> None:
         for parser in self._parsers:
@@ -714,6 +743,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             use_proxy_platforms.append("qzone")
         return CorePluginConfig(
             data_dir=data_dir,
+            cache_dir=self._runtime_dir(),
             enabled_platforms=enabled_platforms,
             proxy=(self.config.network.proxy or "").strip() or None,
             source_max_size=self.config.parser.source_max_size_mb,
