@@ -54,6 +54,18 @@ class SlidesData(Struct):
     def dynamic_urls(self) -> list[str]:
         return [choice(image.video.play_addr.url_list) for image in self.images if image.video]
 
+    @property
+    def media_items(self) -> list[tuple[str, str | None]]:
+        """按发布顺序返回 (图片地址, 实况短片地址) 配对"""
+        items: list[tuple[str, str | None]] = []
+        for image in self.images:
+            still = choice(image.url_list) if image.url_list else ""
+            dynamic = (
+                choice(image.video.play_addr.url_list) if image.video else None
+            )
+            items.append((still, dynamic))
+        return items
+
 
 class SlidesInfo(Struct):
     aweme_details: list[SlidesData] = field(default_factory=list)

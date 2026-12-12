@@ -1,5 +1,7 @@
+import asyncio
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 from urllib.parse import urlparse
 
@@ -12,6 +14,8 @@ logger = logging.getLogger("plugin.multi_platform_parser.core")
 
 from ...config import PluginConfig
 from ...cookie import CookieJar
+from ...data import VideoContent
+from ...utils import concat_videos
 from ..base import (
     BaseParser,
     Downloader,
@@ -367,19 +371,25 @@ class DouyinParser(BaseParser):
         )
         contents = []
 
-        # 添加图片内容
-        if image_urls := slides_data.image_urls:
-            logger.debug(f"[抖音] 检测到幻灯片图片，数量: {len(image_urls)}")
+        # 按发布顺序配对图文与实况短片
+        items = slides_data.media_items
+        if still_urls := [still for still, _ in items if still]:
+            logger.debug(f"[抖音] 检测到幻灯片图片，数量: {len(still_urls)}")
             contents.extend(
-                self.create_image_contents(image_urls, headers=self.android_headers)
+                self.create_image_contents(still_urls, headers=self.android_headers)
             )
 
-        # 添加动态内容
-        if dynamic_urls := slides_data.dynamic_urls:
-            logger.debug(f"[抖音] 检测到幻灯片动态效果，数量: {len(dynamic_urls)}")
+        dynamic_urls = [dynamic for _, dynamic in items if dynamic]
+        if len(dynamic_urls) == 1:
+            logger.debug("[抖音] 检测到 1 段实况短片")
             contents.extend(
-                self.create_dynamic_contents(dynamic_urls, headers=self.android_headers)
+                self.create_dynamic_contents(
+                    dynamic_urls, headers=self.android_headers
+                )
             )
+        elif len(dynamic_urls) > 1:
+            logger.debug(f"[抖音] 检测到 {len(dynamic_urls)} 段实况短片，合成一条视频")
+            contents.append(self._create_slides_video(dynamic_urls, video_id))
 
         # 构建作者
         author = self.create_author(
@@ -392,3 +402,23 @@ class DouyinParser(BaseParser):
             contents=contents,
             timestamp=slides_data.create_time,
         )
+
+    def _create_slides_video(self, urls: list[str], video_id: str):
+        """把多段实况短片按顺序合成一条视频，合成失败时退回第一段。"""
+
+        async def build() -> Path:
+            tasks = [
+                self.downloader.download_video(
+                    url, headers=self.android_headers, proxy=self.proxy
+                )
+                for url in urls
+            ]
+            paths = await asyncio.gather(*tasks)
+            output = self.cfg.cache_dir / f"douyin-slides-{video_id}.mp4"
+            try:
+                return await concat_videos(list(paths), output)
+            except Exception as exc:
+                logger.warning(f"[抖音] 实况短片合成失败，仅发送第一段: {exc}")
+                return paths[0]
+
+        return VideoContent(asyncio.create_task(build()))

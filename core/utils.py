@@ -182,6 +182,54 @@ async def encode_video_to_h264(video_path: Path) -> Path:
     return output_path
 
 
+async def concat_videos(paths: list[Path], output_path: Path) -> Path:
+    """按顺序拼接多个视频片段，先尝试无损拷贝，失败后改用重新编码。
+
+    Args:
+        paths: 按播放顺序排列的本地视频文件
+        output_path: 拼接后的输出文件
+
+    Returns:
+        Path: 拼接后的视频路径
+    """
+    if len(paths) < 2:
+        raise ValueError("至少需要两个视频片段")
+    if output_path.exists():
+        return output_path
+
+    list_file = output_path.with_name(f"{output_path.stem}.concat.txt")
+    list_file.write_text(
+        "\n".join(f"file '{path.resolve().as_posix()}'" for path in paths),
+        encoding="utf-8",
+    )
+    base_cmd = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(list_file)]
+    try:
+        try:
+            await exec_ffmpeg_cmd([*base_cmd, "-c", "copy", str(output_path)])
+        except RuntimeError:
+            logger.warning("视频无损拼接失败，改用重新编码")
+            await exec_ffmpeg_cmd(
+                [
+                    *base_cmd,
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "medium",
+                    "-crf",
+                    "23",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "128k",
+                    str(output_path),
+                ]
+            )
+        logger.info(f"拼接视频成功: {output_path.name}, {fmt_size(output_path)}")
+        return output_path
+    finally:
+        await safe_unlink(list_file)
+
+
 def fmt_size(file_path: Path) -> str:
     """格式化文件大小
 
