@@ -318,6 +318,80 @@ async def _has_audio_stream(video_path: Path) -> bool:
     return process.returncode == 0 and bool(stdout.strip())
 
 
+async def ensure_aac_lc(video_path: Path) -> Path:
+    """确保视频音轨为 AAC-LC，QQ 等客户端无法渲染 HE-AAC 等格式。
+
+    Args:
+        video_path: 待检查的本地视频
+
+    Returns:
+        Path: 原始视频，或重新封装后的 AAC-LC 视频
+    """
+    if await _is_aac_lc(video_path):
+        return video_path
+
+    output_path = video_path.with_name(f"{video_path.stem}-lc.mp4")
+    if output_path.exists():
+        return output_path
+    try:
+        await exec_ffmpeg_cmd(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-y",
+                "-v",
+                "error",
+                "-i",
+                str(video_path),
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0?",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-profile:a",
+                "aac_low",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "+faststart",
+                str(output_path),
+            ]
+        )
+    except RuntimeError as exc:
+        logger.warning(f"音频重封装失败，保持原视频: {exc}")
+        return video_path
+    logger.info(f"音频已重封装为 AAC-LC: {output_path.name}, {fmt_size(output_path)}")
+    return output_path
+
+
+async def _is_aac_lc(video_path: Path) -> bool:
+    """判断视频音轨是否已经是 AAC-LC，无音轨视为无需处理。"""
+    process = await asyncio.create_subprocess_exec(
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=codec_name,profile",
+        "-of",
+        "csv=p=0",
+        str(video_path),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    stdout, _ = await process.communicate()
+    if process.returncode != 0:
+        return True
+    info = stdout.decode(errors="replace").strip().lower()
+    if not info:
+        return True
+    return info.startswith("aac") and "lc" in info
+
+
 def fmt_size(file_path: Path) -> str:
     """格式化文件大小
 

@@ -15,7 +15,7 @@ logger = logging.getLogger("plugin.multi_platform_parser.core")
 from ...config import PluginConfig
 from ...cookie import CookieJar
 from ...data import VideoContent
-from ...utils import concat_videos, mux_background_audio
+from ...utils import concat_videos, ensure_aac_lc, mux_background_audio
 from ..base import (
     BaseParser,
     Downloader,
@@ -264,9 +264,20 @@ class DouyinParser(BaseParser):
                     logger.warning(f"[抖音] play 端点探测失败，回退 play_addr: {e}")
             video_url = video_url or video_data.video_url
             if video_url:
+                video_task = self.downloader.download_video(
+                    video_url, headers=video_headers, proxy=self.proxy
+                )
+
+                async def prepare(task=video_task) -> Path:
+                    # 抖音常用 HE-AAC 音频，QQ 无法渲染，这里按需重封装为 AAC-LC
+                    return await ensure_aac_lc(await task)
+
                 contents.append(
                     self.create_video_content(
-                        video_url, cover_url, duration, headers=video_headers
+                        asyncio.create_task(prepare()),
+                        cover_url,
+                        duration,
+                        headers=video_headers,
                     )
                 )
 
