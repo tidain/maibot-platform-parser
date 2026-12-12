@@ -11,7 +11,6 @@ from .nga import NGAParser
 from .qzone import QZoneParser
 from .shipinhao import ShipinhaoParser
 from .tiktok import TikTokParser
-from .twitter import TwitterParser
 from .weibo import WeiBoParser
 from .xhs import XHSParser
 from .xiaoheihe import XiaoheiheParser
@@ -32,7 +31,6 @@ __all__ = [
     "NGAParser",
     "QZoneParser",
     "TikTokParser",
-    "TwitterParser",
     "WeiBoParser",
     "XiaoheiheParser",
     "XHSParser",

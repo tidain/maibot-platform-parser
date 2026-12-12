@@ -1,7 +1,7 @@
 [plugin]
 name = "multi_platform_parser"
-config_version = "1.7.4"
-version = "1.7.4"
+config_version = "1.8.0"
+version = "1.8.0"
 enabled = true
 admin_qqs = []
 
@@ -26,6 +26,25 @@ enable_pixiv = false
 enable_allcpp = true        # 启用CPP无差别同人站解析
 enable_metube = false       # 启用Metube解析（需在[more]中开启 metube_confirm 才会实际生效）
 enable_qzone = false        # 启用QQ空间解析（需在[more]中开启 qzone_confirm_thirdparty 才会实际生效）
+
+# 上游 v2.2.1 增量移植的平台
+enable_github = true        # GitHub 公开仓库主页
+enable_gitee = true         # Gitee 公开仓库与 Issue
+enable_gitlab = true        # GitLab.com 公开仓库与 Issue
+enable_v2ex = true          # V2EX 公开主题
+enable_linuxdo = true       # Linux DO 公开主题（部分主题需 Cookie）
+enable_cnblogs = true       # 博客园文章
+enable_csdn = true          # CSDN 文章
+enable_douban = true        # 豆瓣电影/图书条目与公开小组帖
+enable_hupu = true          # 虎扑主帖
+enable_toutiao = true       # 今日头条公开内容
+enable_steam = true         # Steam 商店页
+enable_taptap = true        # TapTap 公开动态与探索帖
+enable_miyoushe = true      # 米游社公开帖子
+enable_weishi = true        # 微视公开视频
+enable_qqchannel = true     # 腾讯频道公开帖子
+enable_fanqie = true        # 番茄小说作品页
+enable_wechat_article = true  # 微信公众号文章
 
 group_whitelist = []
 block_ai_reply = true
@@ -72,6 +91,23 @@ proxy_pixiv = true
 proxy_allcpp = false
 proxy_metube = false
 proxy_qzone = false
+proxy_github = false
+proxy_gitee = false
+proxy_gitlab = false
+proxy_v2ex = false
+proxy_linuxdo = false
+proxy_cnblogs = false
+proxy_csdn = false
+proxy_douban = false
+proxy_hupu = false
+proxy_toutiao = false
+proxy_steam = false
+proxy_taptap = false
+proxy_miyoushe = false
+proxy_weishi = false
+proxy_qqchannel = false
+proxy_fanqie = false
+proxy_wechat_article = false
 common_timeout = 30
 download_timeout = 120
 download_retry_times = 1
@@ -96,6 +132,7 @@ zhihu = ""
 pixiv = ""
 allcpp = ""
 qzone = ""
+linuxdo = ""
 
 [api]
 host = "127.0.0.1"

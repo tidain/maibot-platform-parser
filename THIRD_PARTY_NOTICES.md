@@ -1,11 +1,13 @@
 # Third Party Notices
 
-## Zhalslar/astrbot_plugin_parser
+## Zhalstar/astrbot_plugin_parser
 
-- Source: https://github.com/Zhalslar/astrbot_plugin_parser
+- Source: https://github.com/Zhalstar/astrbot_plugin_parser (formerly `Zhalslar/astrbot_plugin_parser`)
 - License: MIT License
 - Usage in this MaiBot port:
-  - Reused parser core under `core/`
+  - Reused parser core under `core/` (based on upstream v1.5.7)
+  - Incrementally ported upstream v2.2.1 parsers under `core/v2/`, including its models,
+    downloaders and utility modules
   - Replaced AstrBot message event and send APIs with MaiBot SDK hooks and OneBot HTTP sending
 
 ## Color2333/maibot-multi-platform-parser
@@ -14,7 +16,7 @@
 - License: MIT License
 - Usage in this improved version:
   - Reused MaiBot SDK integration framework
-  - Extended platform parser support to 20 platforms
+  - Extended platform parser support to 37 platforms
   - Added admin commands (开启解析、关闭解析、登录B站)
   - Added Bilibili QR code login functionality
   - Added group @-only response and quoted-message parsing

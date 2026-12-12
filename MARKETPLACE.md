@@ -21,6 +21,13 @@
 - allcpp
 - qzone
 - metube
+- github
+- gitee
+- gitlab
+- v2ex
+- linuxdo
+- douban
+- steam
 - astrbot-port
 
 ## 迁移来源
@@ -28,8 +35,8 @@
 本插件是基于原 MaiBot 移植版的改进版本，解析核心迁移自 AstrBot 插件。
 
 ### 解析核心来源
-- 原项目：`Zhalslar/astrbot_plugin_parser`
-- 原仓库：https://github.com/Zhalslar/astrbot_plugin_parser
+- 原项目：`Zhalstar/astrbot_plugin_parser`（原 `Zhalslar/astrbot_plugin_parser`）
+- 原仓库：https://github.com/Zhalstar/astrbot_plugin_parser
 - 原许可：MIT License
 
 ### 移植框架来源
@@ -38,7 +45,8 @@
 - 原许可：MIT License
 
 ### 改进说明
-- 扩展平台解析支持到 20 个
+- 扩展平台解析支持到 37 个
+- 增量移植上游 v2.2.1 的 18 个新平台解析器（`core/v2/`），保留原有解析核心与本地特色能力
 - 添加管理员命令（开启解析、关闭解析、登录B站）
 - 添加 B站扫码登录功能
 - 添加群聊仅被@才响应、引用消息解析

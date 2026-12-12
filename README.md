@@ -6,13 +6,20 @@
 
 本插件是基于原 MaiBot 移植版的改进版本，解析核心迁移自 AstrBot 插件：
 
-- **解析核心来源**：`Zhalslar/astrbot_plugin_parser`
-  - 原仓库：https://github.com/Zhalslar/astrbot_plugin_parser
+- **解析核心来源**：`Zhalstar/astrbot_plugin_parser`
+  - 原仓库：https://github.com/Zhalstar/astrbot_plugin_parser
   - 原许可：MIT License
 - **原移植版来源**：`Color2333/maibot-multi-platform-parser`
   - 原仓库：https://github.com/Color2333/maibot-multi-platform-parser
 
-本版本在原移植版基础上扩展了全部20个平台的解析支持，并添加了管理员命令、B站扫码登录、群聊@响应、引用消息解析等功能。
+本版本在原移植版基础上扩展了平台解析支持，并添加了管理员命令、B站扫码登录、群聊@响应、引用消息解析等功能。
+
+### 与上游版本的关系
+
+- 原有 19 个平台解析器基于上游 **v1.5.7** 的核心（`core/parsers`、`core/download`）。
+- 上游 v2.0.0 起重构了解析器架构，本移植版采用**增量移植**：新平台解析器放在 `core/v2/`（含上游的 `models`、`downloaders`、`utils` 基础设施），解析结果在 `core/v2/convert.py` 中转换为本插件既有模型后复用原有发送链路。
+- 因此本移植版同时保留上游已移除的本地能力：Pixiv R18/R18G 与图片混淆、iwara、网易云音乐、Pixiv PDF 合并。
+- Twitter/X 解析已切换为上游 v2.2.1 的 FxTwitter 实现，不再使用账号 Cookie。
 
 ## 功能
 
@@ -30,7 +37,7 @@
 - NGA（帖子）
 - 微信视频号
 - TikTok（视频）
-- Twitter/X（推文）
+- Twitter/X（推文，通过 FxTwitter 解析公开帖子，支持纯文字、媒体与引用帖）
 - 微博（微博、视频）
 - YouTube（视频）
 - 知乎（回答、文章）
@@ -38,6 +45,15 @@
 - CPP 无差别同人站（展品图集、后花园图文）
 - QQ空间（公开分享图文/视频，通过 SnowLuma 获取登录态，默认关闭）
 - Metube（通过你自建的 Metube 服务解析下载，默认关闭）
+
+以下平台自上游 v2.2.1 增量移植（`core/v2/`），保留原解析器不变，仅新增平台：
+
+- GitHub / Gitee / GitLab（公开仓库主页与 Issue）
+- V2EX / Linux DO（公开主题主帖）
+- 博客园 / CSDN / 今日头条 / 微信公众号文章
+- 豆瓣（电影、图书条目与公开小组帖）
+- 虎扑（主帖分享）、Steam（商店页）、TapTap（公开动态与探索帖）
+- 米游社（公开帖子图文与视频）、微视（公开视频）、腾讯频道（公开帖子）、番茄小说（作品页）
 
 ### 群聊@响应与引用消息解析
 
@@ -127,6 +143,23 @@ enable_pixiv = false        # 启用Pixiv解析（需配置Cookie，含R18内容
 enable_allcpp = true        # 启用CPP无差别同人站解析
 enable_metube = false       # 启用Metube解析（需开启 metube_confirm，默认关闭）
 enable_qzone = false        # 启用QQ空间解析（需开启 qzone_confirm_thirdparty，默认关闭）
+enable_github = true        # 启用GitHub解析（上游 v2 移植）
+enable_gitee = true         # 启用Gitee解析（上游 v2 移植）
+enable_gitlab = true        # 启用GitLab解析（上游 v2 移植）
+enable_v2ex = true          # 启用V2EX解析（上游 v2 移植）
+enable_linuxdo = true       # 启用Linux DO解析（上游 v2 移植）
+enable_cnblogs = true       # 启用博客园解析（上游 v2 移植）
+enable_csdn = true          # 启用CSDN解析（上游 v2 移植）
+enable_douban = true        # 启用豆瓣解析（上游 v2 移植）
+enable_hupu = true          # 启用虎扑解析（上游 v2 移植）
+enable_toutiao = true       # 启用今日头条解析（上游 v2 移植）
+enable_steam = true         # 启用Steam解析（上游 v2 移植）
+enable_taptap = true        # 启用TapTap解析（上游 v2 移植）
+enable_miyoushe = true      # 启用米游社解析（上游 v2 移植）
+enable_weishi = true        # 启用微视解析（上游 v2 移植）
+enable_qqchannel = true     # 启用腾讯频道解析（上游 v2 移植）
+enable_fanqie = true        # 启用番茄小说解析（上游 v2 移植）
+enable_wechat_article = true  # 启用微信公众号文章解析（上游 v2 移植）
 group_whitelist = []        # 允许自动解析的群号，空列表表示所有群
 block_ai_reply = true       # 命中链接后是否阻止麦麦继续普通聊天
 debounce_seconds = 120      # 同一会话同一链接去重时间（秒）
@@ -149,7 +182,7 @@ metube_url = "http://127.0.0.1:8081"  # 自建 Metube 服务地址
 [more]
 pixiv_encrypt_image_group = true      # 群聊Pixiv图片混淆（仅R18/R18G作品，默认开启）
 pixiv_encrypt_image_private = false   # 私聊Pixiv图片混淆（仅R18/R18G作品，默认关闭）
-twitter_confirm_thirdparty = false    # Twitter第三方服务确认（推文链接会转发到xdown.app，开启表示知悉并同意）
+twitter_confirm_thirdparty = false    # Twitter第三方服务确认（推文链接会转发到 api.fxtwitter.com，开启表示知悉并同意）
 shipinhao_confirm_thirdparty = false  # 微信视频号第三方服务确认（分享链接会转发到腾讯元宝，开启表示知悉并同意）
 qzone_confirm_thirdparty = false      # QQ空间SnowLuma确认（通过SnowLuma获取登录态凭证，开启表示知悉并同意）
 metube_confirm = false                # Metube确认（链接提交到自建Metube服务，开启表示知悉并同意）
@@ -180,6 +213,23 @@ proxy_pixiv = true          # Pixiv使用代理（默认开启）
 proxy_allcpp = false        # CPP无差别使用代理
 proxy_metube = false        # Metube使用代理（本地服务通常无需开启）
 proxy_qzone = false         # QQ空间使用代理
+proxy_github = false        # GitHub 使用代理
+proxy_gitee = false         # Gitee 使用代理
+proxy_gitlab = false        # GitLab 使用代理
+proxy_v2ex = false          # V2EX 使用代理
+proxy_linuxdo = false       # Linux DO 使用代理
+proxy_cnblogs = false       # 博客园使用代理
+proxy_csdn = false          # CSDN 使用代理
+proxy_douban = false        # 豆瓣使用代理
+proxy_hupu = false          # 虎扑使用代理
+proxy_toutiao = false       # 今日头条使用代理
+proxy_steam = false         # Steam 使用代理
+proxy_taptap = false        # TapTap 使用代理
+proxy_miyoushe = false      # 米游社使用代理
+proxy_weishi = false        # 微视使用代理
+proxy_qqchannel = false     # 腾讯频道使用代理
+proxy_fanqie = false        # 番茄小说使用代理
+proxy_wechat_article = false  # 微信公众号文章使用代理
 common_timeout = 30         # 普通请求超时秒数
 download_timeout = 120      # 下载超时秒数
 download_retry_times = 1    # 下载重试次数
@@ -196,6 +246,7 @@ xhs = ""                    # 小红书 Cookie（可选）
 pixiv = ""                  # Pixiv Cookie（必填，否则无法解析）
 allcpp = ""                 # CPP无差别 Cookie（可选，配置后可解析试阅图集）
 qzone = ""                  # QQ空间 Cookie（SnowLuma不可用时回退，可选）
+linuxdo = ""                # Linux DO Cookie（可选，部分主题需登录后访问）
 ```
 
 ### API 配置
@@ -244,11 +295,12 @@ bot_uin = ""                # 发送合并转发节点时使用的 bot QQ
 - ffmpeg 调用使用固定命令模板，参数均为本地文件路径，不接受用户输入，风险较低。
 - **请确保系统已安装 ffmpeg 并可在 PATH 中找到**，否则视频解析功能将不可用。
 
-### xdown.app（Twitter/X 解析）
+### FxTwitter（Twitter/X 解析）
 
-- **重要提示**：Twitter/X 解析器（`core/parsers/twitter.py`）会将用户发送的推文链接转发到第三方服务 `xdown.app` 的 API（`https://xdown.app/api/ajaxSearch`）进行解析。
+- **重要提示**：Twitter/X 解析器（`core/v2/parsers/x.py`）会将用户发送的推文链接转发到第三方服务 FxTwitter 的 API（`https://api.fxtwitter.com/2/status`）换取结构化的推文数据。
 - 这意味着推文链接会被发送到第三方服务器，请评估是否可接受此外部数据流转。
-- **二次确认机制**：即使 `enable_twitter = true`，还必须额外开启 `twitter_confirm_thirdparty = true` 才会实际解析 Twitter 链接。这是强制性的知情同意机制，确保用户明确知悉推文链接会被转发到第三方服务。关闭时会在日志中输出警告。
+- **二次确认机制**：即使 `enable_twitter = true`，还必须额外开启 `twitter_confirm_thirdparty = true` 才会实际解析 Twitter/X 链接。这是强制性的知情同意机制，确保用户明确知悉推文链接会被转发到第三方服务。关闭时会在日志中输出警告。
+- 与上游一致，Twitter/X 解析不再使用账号 Cookie。
 
 ### 腾讯元宝（微信视频号解析）
 

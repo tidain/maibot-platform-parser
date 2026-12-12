@@ -35,8 +35,8 @@ class PluginSectionConfig(PluginConfigBase):
     __ui_order__ = 0
 
     name: str = Field(default="multi_platform_parser", description="插件名称", json_schema_extra={"hidden": True})
-    config_version: str = Field(default="1.7.4", description="配置文件版本", json_schema_extra={"hidden": True})
-    version: str = Field(default="1.7.4", description="插件版本", json_schema_extra={"hidden": True})
+    config_version: str = Field(default="1.8.0", description="配置文件版本", json_schema_extra={"hidden": True})
+    version: str = Field(default="1.8.0", description="插件版本", json_schema_extra={"hidden": True})
     enabled: bool = Field(default=True, description="是否启用插件", json_schema_extra={"label": "启用插件", "hint": "关闭后插件完全停止工作", "order": 0})
     admin_qqs: list[str] = Field(default_factory=list, description="管理员QQ号列表", json_schema_extra={"label": "管理员QQ号", "hint": "只有管理员可以使用开启/关闭解析和登录B站命令，支持多个QQ号", "order": 1})
 
@@ -57,7 +57,7 @@ class ParserSectionConfig(PluginConfigBase):
     enable_nga: bool = Field(default=True, description="启用NGA解析", json_schema_extra={"label": "NGA", "hint": "开启NGA链接解析", "order": 9})
     enable_shipinhao: bool = Field(default=True, description="启用微信视频号解析", json_schema_extra={"label": "微信视频号", "hint": "开启微信视频号链接解析，需在「更多设置」中开启 shipinhao_confirm_thirdparty 才会实际生效", "order": 10})
     enable_tiktok: bool = Field(default=True, description="启用TikTok解析", json_schema_extra={"label": "TikTok", "hint": "开启TikTok链接解析", "order": 11})
-    enable_twitter: bool = Field(default=True, description="启用Twitter/X解析", json_schema_extra={"label": "Twitter/X", "hint": "开启Twitter/X链接解析，注意：推文链接会被转发到第三方服务 xdown.app 进行解析，需在「更多设置」中开启 twitter_confirm_thirdparty 才会实际生效", "order": 12})
+    enable_twitter: bool = Field(default=True, description="启用Twitter/X解析", json_schema_extra={"label": "Twitter/X", "hint": "通过 FxTwitter 解析公开推文，需在「更多设置」中开启 twitter_confirm_thirdparty 才会实际生效", "order": 12})
     enable_weibo: bool = Field(default=True, description="启用微博解析", json_schema_extra={"label": "微博", "hint": "开启微博链接解析", "order": 13})
     enable_youtube: bool = Field(default=True, description="启用YouTube解析", json_schema_extra={"label": "YouTube", "hint": "开启YouTube链接解析", "order": 14})
     enable_zhihu: bool = Field(default=True, description="启用知乎解析", json_schema_extra={"label": "知乎", "hint": "开启知乎链接解析", "order": 15})
@@ -65,6 +65,24 @@ class ParserSectionConfig(PluginConfigBase):
     enable_allcpp: bool = Field(default=True, description="启用CPP无差别同人站解析", json_schema_extra={"label": "CPP无差别", "hint": "开启 allcpp.cn 链接解析，展品试阅图集可能需要配置Cookie", "order": 30})
     enable_metube: bool = Field(default=False, description="启用Metube解析", json_schema_extra={"label": "Metube", "hint": "通过你自建的 Metube 服务解析/下载链接，默认关闭，需在「更多设置」中开启 metube_confirm 才会实际生效", "order": 31})
     enable_qzone: bool = Field(default=False, description="启用QQ空间解析", json_schema_extra={"label": "QQ空间", "hint": "开启QQ空间分享链接解析，默认关闭，需在「更多设置」中开启 qzone_confirm_thirdparty 才会实际生效", "order": 32})
+
+    enable_github: bool = Field(default=True, description="启用GitHub解析", json_schema_extra={"label": "GitHub", "hint": "解析 GitHub 公开仓库主页，发送仓库预览卡片", "order": 40})
+    enable_gitee: bool = Field(default=True, description="启用Gitee解析", json_schema_extra={"label": "Gitee", "hint": "解析 Gitee 公开仓库与 Issue", "order": 41})
+    enable_gitlab: bool = Field(default=True, description="启用GitLab解析", json_schema_extra={"label": "GitLab", "hint": "解析 GitLab.com 公开仓库与 Issue", "order": 42})
+    enable_v2ex: bool = Field(default=True, description="启用V2EX解析", json_schema_extra={"label": "V2EX", "hint": "解析 V2EX 公开主题主帖", "order": 43})
+    enable_linuxdo: bool = Field(default=True, description="启用Linux DO解析", json_schema_extra={"label": "Linux DO", "hint": "解析 Linux DO 公开主题主帖，部分主题需要 Cookie", "order": 44})
+    enable_cnblogs: bool = Field(default=True, description="启用博客园解析", json_schema_extra={"label": "博客园", "hint": "解析博客园文章正文与配图", "order": 45})
+    enable_csdn: bool = Field(default=True, description="启用CSDN解析", json_schema_extra={"label": "CSDN", "hint": "解析 CSDN 文章正文与配图", "order": 46})
+    enable_douban: bool = Field(default=True, description="启用豆瓣解析", json_schema_extra={"label": "豆瓣", "hint": "解析豆瓣电影、图书条目与公开小组帖", "order": 47})
+    enable_hupu: bool = Field(default=True, description="启用虎扑解析", json_schema_extra={"label": "虎扑", "hint": "解析虎扑主帖分享，视频通过 yt-dlp 下载", "order": 48})
+    enable_toutiao: bool = Field(default=True, description="启用今日头条解析", json_schema_extra={"label": "今日头条", "hint": "解析今日头条公开内容", "order": 49})
+    enable_steam: bool = Field(default=True, description="启用Steam解析", json_schema_extra={"label": "Steam", "hint": "解析 Steam 商店页信息与演示视频", "order": 50})
+    enable_taptap: bool = Field(default=True, description="启用TapTap解析", json_schema_extra={"label": "TapTap", "hint": "解析 TapTap 公开动态与探索帖", "order": 51})
+    enable_miyoushe: bool = Field(default=True, description="启用米游社解析", json_schema_extra={"label": "米游社", "hint": "解析米游社公开帖子图文与视频", "order": 52})
+    enable_weishi: bool = Field(default=True, description="启用微视解析", json_schema_extra={"label": "微视", "hint": "解析微视公开视频分享链接", "order": 53})
+    enable_qqchannel: bool = Field(default=True, description="启用腾讯频道解析", json_schema_extra={"label": "腾讯频道", "hint": "解析腾讯频道公开帖子分享", "order": 54})
+    enable_fanqie: bool = Field(default=True, description="启用番茄小说解析", json_schema_extra={"label": "番茄小说", "hint": "解析番茄小说作品页信息", "order": 55})
+    enable_wechat_article: bool = Field(default=True, description="启用微信公众号文章解析", json_schema_extra={"label": "公众号文章", "hint": "解析微信公众号文章正文与配图", "order": 56})
 
     group_whitelist: list[str] = Field(default_factory=list, description="只在这些QQ群自动解析", json_schema_extra={"label": "群白名单", "hint": "空列表表示所有群都允许解析", "order": 17})
     block_ai_reply: bool = Field(default=True, description="命中链接后阻止麦麦继续触发普通聊天", json_schema_extra={"label": "阻止AI回复", "hint": "开启后命中链接时麦麦不会继续聊天", "order": 18})
@@ -88,7 +106,7 @@ class MoreSectionConfig(PluginConfigBase):
 
     pixiv_encrypt_image_group: bool = Field(default=True, description="群聊Pixiv图片是否混淆后发送（仅R18/R18G作品）", json_schema_extra={"label": "群聊Pixiv图片混淆", "hint": "开启后，群聊中仅对R18/R18G作品的图片进行像素混淆加密处理，默认开启", "order": 0})
     pixiv_encrypt_image_private: bool = Field(default=False, description="私聊Pixiv图片是否混淆后发送（仅R18/R18G作品）", json_schema_extra={"label": "私聊Pixiv图片混淆", "hint": "开启后，私聊中仅对R18/R18G作品的图片进行像素混淆加密处理，默认关闭", "order": 1})
-    twitter_confirm_thirdparty: bool = Field(default=False, description="Twitter/X第三方服务确认", json_schema_extra={"label": "Twitter第三方确认", "hint": "Twitter解析需将推文链接发送到第三方服务xdown.app，开启此项表示已知悉此风险并同意使用。关闭时即使enable_twitter=true也不会解析Twitter链接", "order": 2})
+    twitter_confirm_thirdparty: bool = Field(default=False, description="Twitter/X第三方服务确认", json_schema_extra={"label": "Twitter第三方确认", "hint": "Twitter/X解析需将推文链接发送到第三方服务 api.fxtwitter.com，开启此项表示已知悉此风险并同意使用。关闭时即使enable_twitter=true也不会解析Twitter/X链接", "order": 2})
     shipinhao_confirm_thirdparty: bool = Field(default=False, description="微信视频号第三方服务确认", json_schema_extra={"label": "视频号第三方确认", "hint": "微信视频号解析需将分享链接发送到第三方服务腾讯元宝(yuanbao.tencent.com)，开启此项表示已知悉此风险并同意使用。关闭时即使enable_shipinhao=true也不会解析视频号链接", "order": 3})
     qzone_confirm_thirdparty: bool = Field(default=False, description="QQ空间SnowLuma服务确认", json_schema_extra={"label": "QQ空间SnowLuma确认", "hint": "QQ空间解析需通过 SnowLuma 服务获取登录态凭证（OneBot get_credentials），开启此项表示已知悉并同意。关闭时即使enable_qzone=true也不会解析QQ空间链接", "order": 4})
     metube_confirm: bool = Field(default=False, description="Metube 服务确认", json_schema_extra={"label": "Metube确认", "hint": "Metube 解析会把待解析链接提交到你自建的 Metube 服务处理，开启此项表示已知悉。关闭时即使enable_metube=true也不会解析", "order": 5})
@@ -119,6 +137,23 @@ class NetworkSectionConfig(PluginConfigBase):
     proxy_allcpp: bool = Field(default=False, description="CPP无差别使用代理", json_schema_extra={"label": "CPP无差别代理", "hint": "CPP无差别请求是否走代理", "order": 21})
     proxy_metube: bool = Field(default=False, description="Metube使用代理", json_schema_extra={"label": "Metube代理", "hint": "请求 Metube 服务是否走代理（本地服务通常无需开启）", "order": 22})
     proxy_qzone: bool = Field(default=False, description="QQ空间使用代理", json_schema_extra={"label": "QQ空间代理", "hint": "QQ空间请求是否走代理", "order": 23})
+    proxy_github: bool = Field(default=False, description="GitHub使用代理", json_schema_extra={"label": "GitHub代理", "hint": "GitHub 请求是否走代理", "order": 24})
+    proxy_gitee: bool = Field(default=False, description="Gitee使用代理", json_schema_extra={"label": "Gitee代理", "hint": "Gitee 请求是否走代理", "order": 25})
+    proxy_gitlab: bool = Field(default=False, description="GitLab使用代理", json_schema_extra={"label": "GitLab代理", "hint": "GitLab 请求是否走代理", "order": 26})
+    proxy_v2ex: bool = Field(default=False, description="V2EX使用代理", json_schema_extra={"label": "V2EX代理", "hint": "V2EX 请求是否走代理", "order": 27})
+    proxy_linuxdo: bool = Field(default=False, description="Linux DO使用代理", json_schema_extra={"label": "Linux DO代理", "hint": "Linux DO 请求是否走代理", "order": 28})
+    proxy_cnblogs: bool = Field(default=False, description="博客园使用代理", json_schema_extra={"label": "博客园代理", "hint": "博客园请求是否走代理", "order": 29})
+    proxy_csdn: bool = Field(default=False, description="CSDN使用代理", json_schema_extra={"label": "CSDN代理", "hint": "CSDN 请求是否走代理", "order": 30})
+    proxy_douban: bool = Field(default=False, description="豆瓣使用代理", json_schema_extra={"label": "豆瓣代理", "hint": "豆瓣请求是否走代理", "order": 31})
+    proxy_hupu: bool = Field(default=False, description="虎扑使用代理", json_schema_extra={"label": "虎扑代理", "hint": "虎扑请求是否走代理", "order": 32})
+    proxy_toutiao: bool = Field(default=False, description="今日头条使用代理", json_schema_extra={"label": "今日头条代理", "hint": "今日头条请求是否走代理", "order": 33})
+    proxy_steam: bool = Field(default=False, description="Steam使用代理", json_schema_extra={"label": "Steam代理", "hint": "Steam 请求是否走代理", "order": 34})
+    proxy_taptap: bool = Field(default=False, description="TapTap使用代理", json_schema_extra={"label": "TapTap代理", "hint": "TapTap 请求是否走代理", "order": 35})
+    proxy_miyoushe: bool = Field(default=False, description="米游社使用代理", json_schema_extra={"label": "米游社代理", "hint": "米游社请求是否走代理", "order": 36})
+    proxy_weishi: bool = Field(default=False, description="微视使用代理", json_schema_extra={"label": "微视代理", "hint": "微视请求是否走代理", "order": 37})
+    proxy_qqchannel: bool = Field(default=False, description="腾讯频道使用代理", json_schema_extra={"label": "腾讯频道代理", "hint": "腾讯频道请求是否走代理", "order": 38})
+    proxy_fanqie: bool = Field(default=False, description="番茄小说使用代理", json_schema_extra={"label": "番茄小说代理", "hint": "番茄小说请求是否走代理", "order": 39})
+    proxy_wechat_article: bool = Field(default=False, description="公众号文章使用代理", json_schema_extra={"label": "公众号文章代理", "hint": "微信公众号文章请求是否走代理", "order": 40})
     common_timeout: int = Field(default=30, description="普通请求超时秒数", ge=5, le=120, json_schema_extra={"label": "请求超时(秒)", "hint": "普通请求的超时时间", "order": 18})
     download_timeout: int = Field(default=120, description="下载超时秒数", ge=10, le=600, json_schema_extra={"label": "下载超时(秒)", "hint": "文件下载的超时时间", "order": 19})
     download_retry_times: int = Field(default=1, description="下载重试次数", ge=0, le=5, json_schema_extra={"label": "下载重试次数", "hint": "下载失败时的重试次数", "order": 20})
@@ -147,6 +182,7 @@ class CookieSectionConfig(PluginConfigBase):
     pixiv: str = Field(default="", description="Pixiv Cookie", json_schema_extra={"label": "Pixiv", "hint": "Pixiv账号的Cookie，必填，否则无法解析", "order": 16})
     allcpp: str = Field(default="", description="CPP无差别 Cookie", json_schema_extra={"label": "CPP无差别", "hint": "CPP无差别账号的Cookie，可选，配置后可解析试阅图集", "order": 17})
     qzone: str = Field(default="", description="QQ空间 Cookie", json_schema_extra={"label": "QQ空间", "hint": "QQ空间手动Cookie，SnowLuma不可用时作为回退，可选", "order": 18})
+    linuxdo: str = Field(default="", description="Linux DO Cookie", json_schema_extra={"label": "Linux DO", "hint": "Linux DO 账号Cookie，可选，部分主题需要登录后访问", "order": 19})
 
 
 class ApiConfig(PluginConfigBase):
@@ -194,8 +230,105 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             for parser_cls in BaseParser.get_all_subclass()
             if parser_cls.platform.name in enabled
         ]
+        self._load_v2_parsers()
         names = ", ".join(parser.platform.display_name for parser in self._parsers) or "none"
         self.ctx.logger.info("Multi platform parser loaded: %s", names)
+
+    def _load_v2_parsers(self) -> None:
+        """加载上游 v2 架构移植过来的新平台解析器；缺失依赖时只跳过这批解析器。"""
+        try:
+            from .core.v2.config import PluginConfig as V2PluginConfig
+            from .core.v2.parsers import BaseParser as V2BaseParser
+        except Exception as exc:  # noqa: BLE001 - 缺少可选依赖时不应影响插件整体加载
+            self.ctx.logger.warning("上游 v2 解析器依赖缺失，新平台解析不可用: %s", exc)
+            return
+
+        v2_cfg = V2PluginConfig(
+            data_dir=self._data_dir(),
+            enabled_platforms=self._v2_enabled_platforms(),
+            use_proxy_platforms=self._v2_proxy_platforms(),
+            cookies=self._v2_cookies(),
+            proxy=(self.config.network.proxy or "").strip() or None,
+            common_timeout=self.config.network.common_timeout,
+            download_timeout=self.config.network.download_timeout,
+            download_retry_times=self.config.network.download_retry_times,
+            source_max_size=self.config.parser.source_max_size_mb,
+            source_max_minute=self.config.parser.source_max_minutes,
+            debounce_interval=self.config.parser.debounce_seconds,
+            # 移植版不渲染预览卡片，标题/正文已由 _format_header 发送
+            render_card=True,
+        )
+        enabled = set(v2_cfg.parser.enabled_platforms())
+        loaded: list[Any] = []
+        for parser_cls in V2BaseParser.get_all_subclass():
+            if parser_cls.platform.name not in enabled:
+                continue
+            try:
+                loaded.append(parser_cls(v2_cfg))
+            except Exception as exc:  # noqa: BLE001 - 单个解析器初始化失败不影响其他平台
+                self.ctx.logger.warning("v2 解析器 %s 初始化失败: %s", parser_cls.platform.name, exc)
+        self._parsers.extend(loaded)
+
+    def _v2_enabled_platforms(self) -> list[str]:
+        parser = self.config.parser
+        mapping = {
+            "github": parser.enable_github,
+            "gitee": parser.enable_gitee,
+            "gitlab": parser.enable_gitlab,
+            "v2ex": parser.enable_v2ex,
+            "linuxdo": parser.enable_linuxdo,
+            "cnblogs": parser.enable_cnblogs,
+            "csdn": parser.enable_csdn,
+            "douban": parser.enable_douban,
+            "hupu": parser.enable_hupu,
+            "toutiao": parser.enable_toutiao,
+            "steam": parser.enable_steam,
+            "taptap": parser.enable_taptap,
+            "miyoushe": parser.enable_miyoushe,
+            "weishi": parser.enable_weishi,
+            "qqchannel": parser.enable_qqchannel,
+            "fanqie": parser.enable_fanqie,
+            "wechat_article": parser.enable_wechat_article,
+        }
+        if parser.enable_twitter:
+            if self.config.more.twitter_confirm_thirdparty:
+                mapping["x"] = True
+            else:
+                self.ctx.logger.warning("Twitter/X 解析已启用但未开启第三方服务确认（twitter_confirm_thirdparty=false），跳过 Twitter/X 解析。Twitter/X 解析需将推文链接发送到第三方服务 api.fxtwitter.com，请在「更多设置」中开启 twitter_confirm_thirdparty 以表示知悉")
+        return [name for name, opened in mapping.items() if opened]
+
+    def _v2_proxy_platforms(self) -> list[str]:
+        network = self.config.network
+        mapping = {
+            "github": network.proxy_github,
+            "gitee": network.proxy_gitee,
+            "gitlab": network.proxy_gitlab,
+            "v2ex": network.proxy_v2ex,
+            "linuxdo": network.proxy_linuxdo,
+            "cnblogs": network.proxy_cnblogs,
+            "csdn": network.proxy_csdn,
+            "douban": network.proxy_douban,
+            "hupu": network.proxy_hupu,
+            "toutiao": network.proxy_toutiao,
+            "steam": network.proxy_steam,
+            "taptap": network.proxy_taptap,
+            "miyoushe": network.proxy_miyoushe,
+            "weishi": network.proxy_weishi,
+            "qqchannel": network.proxy_qqchannel,
+            "fanqie": network.proxy_fanqie,
+            "wechat_article": network.proxy_wechat_article,
+            "x": network.proxy_twitter,
+        }
+        return [name for name, opened in mapping.items() if opened]
+
+    def _v2_cookies(self) -> dict[str, str]:
+        cookies = self.config.cookies
+        return {
+            "linuxdo": cookies.linuxdo,
+        }
+
+    def _data_dir(self) -> Path:
+        return Path(__file__).resolve().parents[2] / "data" / "multi_platform_parser"
 
     async def on_unload(self) -> None:
         for parser in self._parsers:
@@ -244,14 +377,15 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             if reply_source:
                 source = f"{source}\n{reply_source}"
         candidates = self._extract_urls(source)
-        matched: tuple[BaseParser, str, Any, str] | None = None
+        matched: tuple[Any, str, Any, str] | None = None
         for url in candidates:
             for parser in self._parsers:
                 try:
                     keyword, searched = parser.search_url(url)
                     matched = (parser, keyword, searched, url)
                     break
-                except ParseException:
+                except Exception:
+                    # 移植版与上游 v2 各有一套 ParseException，匹配失败统一跳过
                     continue
             if matched:
                 break
@@ -282,6 +416,11 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
                     else self.config.more.pixiv_encrypt_image_private
                 )
             result = await parser.parse(keyword, searched)
+            from .core.v2.convert import convert_result
+            from .core.v2.models import ParseResult as V2ParseResult
+
+            if isinstance(result, V2ParseResult):
+                result = convert_result(result)
             if not result.url:
                 result.url = url
             await self._send_result(message, result, stream_id)
@@ -453,7 +592,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             return base64.b64encode(f.read()).decode()
 
     def _build_core_config(self) -> CorePluginConfig:
-        data_dir = Path(__file__).resolve().parents[2] / "data" / "multi_platform_parser"
+        data_dir = self._data_dir()
         enabled_platforms = []
         if self.config.parser.enable_bilibili:
             enabled_platforms.append("bilibili")
@@ -489,11 +628,6 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
                 self.ctx.logger.warning("微信视频号解析已启用但未开启第三方服务确认（shipinhao_confirm_thirdparty=false），跳过视频号解析。视频号解析需将分享链接发送到腾讯元宝(yuanbao.tencent.com)，请在「更多设置」中开启 shipinhao_confirm_thirdparty 以表示知悉")
         if self.config.parser.enable_tiktok:
             enabled_platforms.append("tiktok")
-        if self.config.parser.enable_twitter:
-            if self.config.more.twitter_confirm_thirdparty:
-                enabled_platforms.append("twitter")
-            else:
-                self.ctx.logger.warning("Twitter/X 解析已启用但未开启第三方服务确认（twitter_confirm_thirdparty=false），跳过Twitter解析。请在配置中开启 twitter_confirm_thirdparty 以表示知悉推文链接会被转发到 xdown.app")
         if self.config.parser.enable_weibo:
             enabled_platforms.append("weibo")
         if self.config.parser.enable_youtube:
@@ -532,8 +666,6 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             use_proxy_platforms.append("shipinhao")
         if self.config.network.proxy_tiktok:
             use_proxy_platforms.append("tiktok")
-        if self.config.network.proxy_twitter:
-            use_proxy_platforms.append("twitter")
         if self.config.network.proxy_weibo:
             use_proxy_platforms.append("weibo")
         if self.config.network.proxy_youtube:
