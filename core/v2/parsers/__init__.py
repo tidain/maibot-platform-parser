@@ -21,6 +21,7 @@ from .wechat_article import WeChatArticleParser
 from .weishi import WeishiParser
 from .x import XParser
 from .xiaohongshu import XiaohongshuParser
+from .xiaoheihe import XiaoheiheParser
 
 __all__ = [
     "BaseParser",
@@ -44,4 +45,5 @@ __all__ = [
     "WeishiParser",
     "XParser",
     "XiaohongshuParser",
+    "XiaoheiheParser",
 ]
