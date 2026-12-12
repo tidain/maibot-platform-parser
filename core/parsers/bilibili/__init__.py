@@ -2,6 +2,7 @@ import asyncio
 from dataclasses import dataclass
 from re import Match
 from typing import ClassVar
+from urllib.parse import urlparse
 
 from bilibili_api import request_settings, select_client
 from bilibili_api.opus import Opus
@@ -112,6 +113,66 @@ class BilibiliParser(BaseParser):
         page_num = int(searched.group("page_num") or 1)
 
         return await self.parse_video(avid=avid, page_num=page_num)
+
+    @handle(
+        "bilibili.com/bangumi/play/",
+        r"bilibili\.com/bangumi/play/(?P<kind>ep|ss)(?P<id>\d{1,20})",
+    )
+    async def _parse_bangumi(self, searched: Match[str]):
+        """解析番剧/影视条目信息（仅预览，不下载正片）"""
+        kind, content_id = searched.group("kind"), searched.group("id")
+        url = f"https://www.bilibili.com/bangumi/play/{kind}{content_id}"
+        parameter = "ep_id" if kind == "ep" else "season_id"
+        async with self.session.get(
+            "https://api.bilibili.com/pgc/view/web/season",
+            params={parameter: content_id},
+            headers={**self.headers, "Referer": url},
+            allow_redirects=False,
+        ) as resp:
+            if resp.status >= 400:
+                raise ParseException(f"番剧信息请求失败 {resp.status}")
+            payload = await resp.json(content_type=None)
+
+        data = (
+            payload.get("result")
+            if isinstance(payload, dict) and payload.get("code") == 0
+            else None
+        )
+        if not isinstance(data, dict) or not data:
+            raise ParseException("B站未返回番剧或影视信息")
+
+        text = [str(data.get("evaluate") or "")]
+        rating = data.get("rating")
+        if isinstance(rating, dict) and rating.get("score") is not None:
+            text.append(f"评分 {rating['score']}")
+        latest = data.get("new_ep")
+        if isinstance(latest, dict) and latest.get("desc"):
+            text.append(str(latest["desc"]))
+        if kind == "ep" and isinstance(data.get("episodes"), list):
+            for episode in data["episodes"]:
+                if isinstance(episode, dict) and str(episode.get("id")) == content_id:
+                    if name := episode.get("long_title") or episode.get("title"):
+                        text.append(f"当前分集 {name}")
+                    break
+
+        cover = data.get("cover")
+        if isinstance(cover, str) and cover.startswith("//"):
+            cover = f"https:{cover}"
+
+        return self.result(
+            url=url,
+            title=str(data.get("season_title") or data.get("title") or "B站影视"),
+            text="\n".join(filter(None, text)),
+            contents=self.create_image_contents([cover])
+            if isinstance(cover, str) and self._is_bili_cover(cover)
+            else [],
+        )
+
+    @staticmethod
+    def _is_bili_cover(url: str) -> bool:
+        """只允许 B站图片域名，避免把任意地址当封面下载。"""
+        hostname = urlparse(url).hostname or ""
+        return hostname in {"i0.hdslb.com", "i1.hdslb.com", "i2.hdslb.com"}
 
     @handle("/dynamic/", r"bilibili\.com/dynamic/(?P<dynamic_id>\d+)")
     @handle("t.bili", r"t\.bilibili\.com/(?P<dynamic_id>\d+)")
