@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import re
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 from curl_cffi import requests as curl_requests
@@ -12,6 +15,61 @@ logger = logging.getLogger(__name__)
 
 from ...exception import ParseException
 from .common import RequestContext
+
+_API_BASE = "https://www.zhihu.com"
+_ARTICLE_BASE = "https://zhuanlan.zhihu.com"
+_SIGN_KEY = "101_3_3.0"
+_ANSWER_INCLUDE = (
+    "content,excerpt,author,question,voteup_count,comment_count,thanks_count,"
+    "liked_count,favorite_count,favlists_count,created_time,created"
+)
+_QUESTION_INCLUDE = "title,detail,answer_count,follower_count,visit_count,created,updated_time"
+
+_FIELD_ALIASES = (
+    ("voteup_count", "voteupCount"),
+    ("comment_count", "commentCount"),
+    ("thanks_count", "thanksCount"),
+    ("liked_count", "likedCount"),
+    ("favorite_count", "favoriteCount"),
+    ("favlists_count", "favlistsCount"),
+    ("answer_count", "answerCount"),
+    ("follower_count", "followerCount"),
+    ("visit_count", "visitCount"),
+    ("avatar_url", "avatarUrl"),
+    ("created", "createdTime"),
+)
+
+
+def _sign_zse96(path_query: str, d_c0: str) -> str:
+    """按知乎 x-zse-96 规则生成接口签名。"""
+    raw = f"{_SIGN_KEY}+{path_query}+{d_c0}"
+    return "2.0_" + hashlib.md5(raw.encode()).hexdigest()
+
+
+def _normalize_api_entity(entity: dict[str, Any]) -> dict[str, Any]:
+    """把 API 的 snake_case 字段补成页面状态里的 camelCase 别名。"""
+    normalized = dict(entity)
+    for snake, camel in _FIELD_ALIASES:
+        if camel not in normalized and normalized.get(snake) is not None:
+            normalized[camel] = normalized[snake]
+    for key in ("author", "question", "column"):
+        nested = normalized.get(key)
+        if isinstance(nested, dict):
+            normalized[key] = _normalize_api_entity(nested)
+    return normalized
+
+
+def _first_api_answer(listing: dict[str, Any] | None) -> dict[str, Any] | None:
+    """取出回答列表接口的第一条可用回答。"""
+    if not isinstance(listing, dict):
+        return None
+    items = listing.get("data")
+    if not isinstance(items, list):
+        return None
+    for item in items:
+        if isinstance(item, dict) and item.get("content"):
+            return item
+    return None
 
 
 class ZhihuRequestMixin:
@@ -81,24 +139,135 @@ class ZhihuRequestMixin:
                     f"[知乎] {profile_name} 请求失败: {profile_url}, error={exc}"
                 )
 
+        # 页面被风控拦截时改走带签名的接口，接口通常仍可拿到同一份内容
+        api_data = await self._fetch_api_initial_data(url)
+        if api_data is not None and validator(api_data):
+            logger.info("[知乎] 页面被风控拦截，已通过接口取得内容: %s", url)
+            return api_data, self._build_request_headers(self.headers)
+
         if saw_challenge:
             if self.mycfg.cookies:
                 raise ParseException(
-                    "知乎抓取失败：当前 cookies 可能失效，或请求仍被风控拦截"
+                    "知乎抓取失败：接口与页面均返回反爬挑战页，请更新 Cookies（需包含 d_c0 与 z_c0），"
+                    "若仍然失败通常是当前 IP 被知乎风控，需要更换出口 IP"
                 )
-            raise ParseException("知乎抓取失败：站点返回反爬挑战页，请配置有效 cookies")
+            raise ParseException(
+                "知乎抓取失败：站点返回反爬挑战页。知乎已对未登录请求做风控，"
+                "请在 [cookies] 中配置知乎 Cookie（至少包含 d_c0 与 z_c0）后重试"
+            )
 
         if saw_login:
             if self.mycfg.cookies:
                 raise ParseException("知乎抓取失败：当前 cookies 可能失效，或权限不足")
             raise ParseException(
-                "知乎抓取失败：当前请求被引导到登录页，请配置有效 cookies"
+                "知乎抓取失败：当前请求被引导到登录页，请在 [cookies] 中配置知乎 Cookie 后重试"
             )
 
         if saw_invalid_target or saw_initial_data:
             raise ParseException("知乎抓取失败：未拿到目标知乎页面")
 
         raise ParseException("知乎页面抓取失败") from last_error
+
+    async def _fetch_api_initial_data(self, url: str) -> dict[str, Any] | None:
+        """页面被风控拦截时，用带签名接口拼出与页面状态等价的数据。"""
+        path = urlsplit(url).path
+        entities: dict[str, dict[str, Any]] = {}
+        question_state: dict[str, Any] | None = None
+
+        if match := re.fullmatch(r"/question/(\d+)/answer/(\d+)/?", path):
+            question_id, answer_id = match.group(1), match.group(2)
+            answer = await self._fetch_api_json(
+                _API_BASE, f"/api/v4/answers/{answer_id}?include={_ANSWER_INCLUDE}"
+            )
+            if answer is None or not answer.get("content"):
+                return None
+            answer = _normalize_api_entity(answer)
+            entities["answers"] = {answer_id: answer}
+            question = answer.get("question")
+            if isinstance(question, dict):
+                entities["questions"] = {question_id: _normalize_api_entity(question)}
+        elif match := re.fullmatch(r"/p/(\d+)/?", path):
+            article_id = match.group(1)
+            article = await self._fetch_api_json(
+                _ARTICLE_BASE, f"/api/v4/articles/{article_id}"
+            )
+            if article is None or not (article.get("content") or article.get("title")):
+                return None
+            entities["articles"] = {article_id: _normalize_api_entity(article)}
+        elif match := re.fullmatch(r"/question/(\d+)/?", path):
+            question_id = match.group(1)
+            question = await self._fetch_api_json(
+                _API_BASE,
+                f"/api/v4/questions/{question_id}?include={_QUESTION_INCLUDE}",
+            )
+            if question is None:
+                return None
+            entities["questions"] = {question_id: _normalize_api_entity(question)}
+            listing = await self._fetch_api_json(
+                _API_BASE,
+                f"/api/v4/questions/{question_id}/answers?include={_ANSWER_INCLUDE}"
+                "&limit=1&offset=0&sort_by=default",
+            )
+            first_answer = _first_api_answer(listing)
+            if first_answer is None:
+                return None
+            answer_id = str(first_answer.get("id") or "")
+            if not answer_id:
+                return None
+            entities["answers"] = {answer_id: _normalize_api_entity(first_answer)}
+            question_state = {"answers": {question_id: {"ids": [{"target": answer_id}]}}}
+        else:
+            return None
+
+        initial_state: dict[str, Any] = {"entities": entities}
+        if question_state is not None:
+            initial_state["question"] = question_state
+        return {"initialState": initial_state}
+
+    async def _fetch_api_json(
+        self,
+        host: str,
+        path_query: str,
+    ) -> dict[str, Any] | None:
+        """带 x-zse-96 签名请求知乎接口，失败返回 None。"""
+        headers = self._build_request_headers(
+            self.headers, accept="application/json, text/plain, */*"
+        )
+        headers.update(
+            {
+                "x-zse-93": _SIGN_KEY,
+                "x-zse-96": _sign_zse96(path_query, self._cookie_value("d_c0")),
+                "x-requested-with": "fetch",
+                "referer": "https://www.zhihu.com/",
+            }
+        )
+        target = f"{host}{path_query}"
+        try:
+            response_ctx = await self._request_text(
+                target, headers=headers, impersonate="chrome"
+            )
+        except Exception as exc:
+            logger.debug(f"[知乎] API 请求失败: {target}, error={exc}")
+            return None
+        status_code = int(response_ctx["status_code"])
+        if status_code >= 400:
+            logger.debug(f"[知乎] API 返回状态 {status_code}: {target}")
+            return None
+        payload = self._extract_json_payload(
+            str(response_ctx["text"]),
+            content_type=str(response_ctx.get("content_type") or ""),
+        )
+        if payload is None or "error" in payload:
+            return None
+        return payload
+
+    def _cookie_value(self, name: str) -> str:
+        """从配置的 Cookie 中读取指定字段。"""
+        for part in str(self.mycfg.cookies or "").split(";"):
+            key, _, value = part.strip().partition("=")
+            if key.strip() == name:
+                return value.strip()
+        return ""
 
     async def _fetch_json_data(
         self,

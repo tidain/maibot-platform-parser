@@ -14,6 +14,7 @@ from .miyoushe import MiyousheParser
 from .qqchannel import QQChannelParser
 from .steam import SteamParser
 from .taptap import TapTapParser
+from .tieba import TiebaParser
 from .toutiao import ToutiaoParser
 from .v2ex import V2EXParser
 from .wechat_article import WeChatArticleParser
@@ -35,6 +36,7 @@ __all__ = [
     "QQChannelParser",
     "SteamParser",
     "TapTapParser",
+    "TiebaParser",
     "ToutiaoParser",
     "V2EXParser",
     "WeChatArticleParser",

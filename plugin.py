@@ -35,8 +35,8 @@ class PluginSectionConfig(PluginConfigBase):
     __ui_order__ = 0
 
     name: str = Field(default="multi_platform_parser", description="插件名称", json_schema_extra={"hidden": True})
-    config_version: str = Field(default="1.8.0", description="配置文件版本", json_schema_extra={"hidden": True})
-    version: str = Field(default="1.8.0", description="插件版本", json_schema_extra={"hidden": True})
+    config_version: str = Field(default="1.8.1", description="配置文件版本", json_schema_extra={"hidden": True})
+    version: str = Field(default="1.8.1", description="插件版本", json_schema_extra={"hidden": True})
     enabled: bool = Field(default=True, description="是否启用插件", json_schema_extra={"label": "启用插件", "hint": "关闭后插件完全停止工作", "order": 0})
     admin_qqs: list[str] = Field(default_factory=list, description="管理员QQ号列表", json_schema_extra={"label": "管理员QQ号", "hint": "只有管理员可以使用开启/关闭解析和登录B站命令，支持多个QQ号", "order": 1})
 
@@ -83,6 +83,7 @@ class ParserSectionConfig(PluginConfigBase):
     enable_qqchannel: bool = Field(default=True, description="启用腾讯频道解析", json_schema_extra={"label": "腾讯频道", "hint": "解析腾讯频道公开帖子分享", "order": 54})
     enable_fanqie: bool = Field(default=True, description="启用番茄小说解析", json_schema_extra={"label": "番茄小说", "hint": "解析番茄小说作品页信息", "order": 55})
     enable_wechat_article: bool = Field(default=True, description="启用微信公众号文章解析", json_schema_extra={"label": "公众号文章", "hint": "解析微信公众号文章正文与配图", "order": 56})
+    enable_tieba: bool = Field(default=True, description="启用贴吧解析", json_schema_extra={"label": "贴吧", "hint": "解析百度贴吧帖子首帖图文与视频，部分帖子需要配置 Cookie", "order": 57})
 
     group_whitelist: list[str] = Field(default_factory=list, description="只在这些QQ群自动解析", json_schema_extra={"label": "群白名单", "hint": "空列表表示所有群都允许解析", "order": 17})
     block_ai_reply: bool = Field(default=True, description="命中链接后阻止麦麦继续触发普通聊天", json_schema_extra={"label": "阻止AI回复", "hint": "开启后命中链接时麦麦不会继续聊天", "order": 18})
@@ -98,6 +99,7 @@ class ParserSectionConfig(PluginConfigBase):
     require_at_in_group: bool = Field(default=True, description="群聊中必须@机器人才触发解析", json_schema_extra={"label": "群聊需@机器人", "hint": "开启后，群聊消息只有@机器人时才会触发解析；私聊不受影响", "order": 33})
     enable_reply_parse: bool = Field(default=False, description="开启引用消息中的链接解析", json_schema_extra={"label": "引用消息解析", "hint": "开启后，引用（回复）一条含链接的消息并@机器人时，也会解析其中的链接", "order": 34})
     metube_url: str = Field(default="http://127.0.0.1:8081", description="Metube 服务地址", json_schema_extra={"label": "Metube地址", "hint": "你自建的 Metube 服务地址，如 http://127.0.0.1:8081；若部署在子路径需带上路径", "order": 35})
+    video_skip_header: bool = Field(default=False, description="视频链接不重复发送UP主/标题/简介", json_schema_extra={"label": "视频不重复简介", "hint": "开启后，只有视频的解析结果不再先发送UP主、标题和视频介绍，直接发送视频本身", "order": 36})
 
 
 class MoreSectionConfig(PluginConfigBase):
@@ -110,6 +112,7 @@ class MoreSectionConfig(PluginConfigBase):
     shipinhao_confirm_thirdparty: bool = Field(default=False, description="微信视频号第三方服务确认", json_schema_extra={"label": "视频号第三方确认", "hint": "微信视频号解析需将分享链接发送到第三方服务腾讯元宝(yuanbao.tencent.com)，开启此项表示已知悉此风险并同意使用。关闭时即使enable_shipinhao=true也不会解析视频号链接", "order": 3})
     qzone_confirm_thirdparty: bool = Field(default=False, description="QQ空间SnowLuma服务确认", json_schema_extra={"label": "QQ空间SnowLuma确认", "hint": "QQ空间解析需通过 SnowLuma 服务获取登录态凭证（OneBot get_credentials），开启此项表示已知悉并同意。关闭时即使enable_qzone=true也不会解析QQ空间链接", "order": 4})
     metube_confirm: bool = Field(default=False, description="Metube 服务确认", json_schema_extra={"label": "Metube确认", "hint": "Metube 解析会把待解析链接提交到你自建的 Metube 服务处理，开启此项表示已知悉。关闭时即使enable_metube=true也不会解析", "order": 5})
+    tiktok_confirm_thirdparty: bool = Field(default=False, description="TikTok图文第三方服务确认", json_schema_extra={"label": "TikTok图文第三方确认", "hint": "TikTok 图文作品需将链接提交到第三方服务 tikwm.com 解析，开启此项表示已知悉此风险并同意使用。关闭时 TikTok 图文作品会解析失败，普通视频不受影响", "order": 6})
 
 
 class NetworkSectionConfig(PluginConfigBase):
@@ -154,6 +157,7 @@ class NetworkSectionConfig(PluginConfigBase):
     proxy_qqchannel: bool = Field(default=False, description="腾讯频道使用代理", json_schema_extra={"label": "腾讯频道代理", "hint": "腾讯频道请求是否走代理", "order": 38})
     proxy_fanqie: bool = Field(default=False, description="番茄小说使用代理", json_schema_extra={"label": "番茄小说代理", "hint": "番茄小说请求是否走代理", "order": 39})
     proxy_wechat_article: bool = Field(default=False, description="公众号文章使用代理", json_schema_extra={"label": "公众号文章代理", "hint": "微信公众号文章请求是否走代理", "order": 40})
+    proxy_tieba: bool = Field(default=False, description="贴吧使用代理", json_schema_extra={"label": "贴吧代理", "hint": "贴吧请求是否走代理", "order": 41})
     common_timeout: int = Field(default=30, description="普通请求超时秒数", ge=5, le=120, json_schema_extra={"label": "请求超时(秒)", "hint": "普通请求的超时时间", "order": 18})
     download_timeout: int = Field(default=120, description="下载超时秒数", ge=10, le=600, json_schema_extra={"label": "下载超时(秒)", "hint": "文件下载的超时时间", "order": 19})
     download_retry_times: int = Field(default=1, description="下载重试次数", ge=0, le=5, json_schema_extra={"label": "下载重试次数", "hint": "下载失败时的重试次数", "order": 20})
@@ -183,6 +187,7 @@ class CookieSectionConfig(PluginConfigBase):
     allcpp: str = Field(default="", description="CPP无差别 Cookie", json_schema_extra={"label": "CPP无差别", "hint": "CPP无差别账号的Cookie，可选，配置后可解析试阅图集", "order": 17})
     qzone: str = Field(default="", description="QQ空间 Cookie", json_schema_extra={"label": "QQ空间", "hint": "QQ空间手动Cookie，SnowLuma不可用时作为回退，可选", "order": 18})
     linuxdo: str = Field(default="", description="Linux DO Cookie", json_schema_extra={"label": "Linux DO", "hint": "Linux DO 账号Cookie，可选，部分主题需要登录后访问", "order": 19})
+    tieba: str = Field(default="", description="贴吧 Cookie", json_schema_extra={"label": "贴吧", "hint": "百度贴吧账号Cookie，可选，部分帖子需要登录后访问", "order": 20})
 
 
 class ApiConfig(PluginConfigBase):
@@ -289,6 +294,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             "qqchannel": parser.enable_qqchannel,
             "fanqie": parser.enable_fanqie,
             "wechat_article": parser.enable_wechat_article,
+            "tieba": parser.enable_tieba,
         }
         if parser.enable_twitter:
             if self.config.more.twitter_confirm_thirdparty:
@@ -317,6 +323,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             "qqchannel": network.proxy_qqchannel,
             "fanqie": network.proxy_fanqie,
             "wechat_article": network.proxy_wechat_article,
+            "tieba": network.proxy_tieba,
             "x": network.proxy_twitter,
         }
         return [name for name, opened in mapping.items() if opened]
@@ -325,6 +332,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         cookies = self.config.cookies
         return {
             "linuxdo": cookies.linuxdo,
+            "tieba": cookies.tieba,
         }
 
     def _data_dir(self) -> Path:
@@ -429,9 +437,10 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             await self._send_text(f"这个链接解析失败了：{exc}", stream_id, message)
 
     async def _send_result(self, message: dict[str, Any], result: ParseResult, stream_id: str) -> None:
-        header = self._format_header(result)
-        text_nodes: list[list[dict[str, Any]]] = []
         media_items = self._flatten_contents(result)
+        skip_header = self.config.parser.video_skip_header and self._is_video_only(media_items)
+        header = "" if skip_header else self._format_header(result)
+        text_nodes: list[list[dict[str, Any]]] = []
 
         if header:
             text_nodes.append([text_segment(header)])
@@ -443,7 +452,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         files: list[FileContent] = []
         for content in media_items:
             if isinstance(content, TextContent):
-                if content.text:
+                if content.text and not skip_header:
                     text_nodes.append([text_segment(self._truncate(content.text, self.config.parser.max_text_chars))])
             elif isinstance(content, GraphicsContent):
                 if content.text:
@@ -708,6 +717,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             nga_cookies=self.config.cookies.nga,
             shipinhao_cookies=self.config.cookies.shipinhao,
             tiktok_cookies=self.config.cookies.tiktok,
+            tiktok_use_tikwm=self.config.more.tiktok_confirm_thirdparty,
             twitter_cookies=self.config.cookies.twitter,
             weibo_cookies=self.config.cookies.weibo,
             youtube_cookies=self.config.cookies.youtube,
@@ -732,6 +742,17 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         if result.url:
             parts.append(f"链接：{result.url}")
         return "\n".join(part for part in parts if part)
+
+    @staticmethod
+    def _is_video_only(contents: list[Any]) -> bool:
+        """判断解析结果是否只包含视频，没有图片或文件。"""
+        has_video = False
+        for content in contents:
+            if isinstance(content, (VideoContent, DynamicContent)):
+                has_video = True
+            elif isinstance(content, (ImageContent, GraphicsContent, FileContent)):
+                return False
+        return has_video
 
     def _flatten_contents(self, result: ParseResult) -> list[Any]:
         contents: list[Any] = []

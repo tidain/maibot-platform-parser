@@ -34,11 +34,11 @@
 - iwara（视频）
 - 快手（视频）
 - 网易云音乐（歌曲、歌单）
-- NGA（帖子）
+- NGA（帖子，自动还原图片直链）
 - 微信视频号
 - TikTok（视频）
 - Twitter/X（推文，通过 FxTwitter 解析公开帖子，支持纯文字、媒体与引用帖）
-- 微博（微博、视频）
+- 微博（微博、视频、长文自动展开）
 - YouTube（视频）
 - 知乎（回答、文章）
 - Pixiv（插画、漫画、小说、动图，含R18/R18G内容，支持图片混淆加密）
@@ -54,6 +54,7 @@
 - 豆瓣（电影、图书条目与公开小组帖）
 - 虎扑（主帖分享）、Steam（商店页）、TapTap（公开动态与探索帖）
 - 米游社（公开帖子图文与视频）、微视（公开视频）、腾讯频道（公开帖子）、番茄小说（作品页）
+- 贴吧（帖子首帖图文与视频，支持 yt-dlp 下载 m3u8 视频）
 
 ### 群聊@响应与引用消息解析
 
@@ -160,6 +161,7 @@ enable_weishi = true        # 启用微视解析（上游 v2 移植）
 enable_qqchannel = true     # 启用腾讯频道解析（上游 v2 移植）
 enable_fanqie = true        # 启用番茄小说解析（上游 v2 移植）
 enable_wechat_article = true  # 启用微信公众号文章解析（上游 v2 移植）
+enable_tieba = true         # 启用贴吧解析（上游 v2 移植）
 group_whitelist = []        # 允许自动解析的群号，空列表表示所有群
 block_ai_reply = true       # 命中链接后是否阻止麦麦继续普通聊天
 debounce_seconds = 120      # 同一会话同一链接去重时间（秒）
@@ -174,6 +176,7 @@ source_max_minutes = 8      # 视频最大时长（分钟），范围：1-60
 require_at_in_group = true  # 群聊必须@机器人才触发解析
 enable_reply_parse = false  # 开启引用消息中的链接解析
 metube_url = "http://127.0.0.1:8081"  # 自建 Metube 服务地址
+video_skip_header = false   # 视频链接不重复发送UP主/标题/简介，只发视频本身
 ```
 
 ### 更多设置
@@ -186,6 +189,7 @@ twitter_confirm_thirdparty = false    # Twitter第三方服务确认（推文链
 shipinhao_confirm_thirdparty = false  # 微信视频号第三方服务确认（分享链接会转发到腾讯元宝，开启表示知悉并同意）
 qzone_confirm_thirdparty = false      # QQ空间SnowLuma确认（通过SnowLuma获取登录态凭证，开启表示知悉并同意）
 metube_confirm = false                # Metube确认（链接提交到自建Metube服务，开启表示知悉并同意）
+tiktok_confirm_thirdparty = false     # TikTok图文第三方确认（图文作品链接会提交到 tikwm.com，开启表示知悉并同意）
 ```
 
 ### 网络配置
@@ -230,6 +234,7 @@ proxy_weishi = false        # 微视使用代理
 proxy_qqchannel = false     # 腾讯频道使用代理
 proxy_fanqie = false        # 番茄小说使用代理
 proxy_wechat_article = false  # 微信公众号文章使用代理
+proxy_tieba = false         # 贴吧使用代理
 common_timeout = 30         # 普通请求超时秒数
 download_timeout = 120      # 下载超时秒数
 download_retry_times = 1    # 下载重试次数
@@ -247,6 +252,7 @@ pixiv = ""                  # Pixiv Cookie（必填，否则无法解析）
 allcpp = ""                 # CPP无差别 Cookie（可选，配置后可解析试阅图集）
 qzone = ""                  # QQ空间 Cookie（SnowLuma不可用时回退，可选）
 linuxdo = ""                # Linux DO Cookie（可选，部分主题需登录后访问）
+tieba = ""                  # 贴吧 Cookie（可选，部分帖子需登录后访问）
 ```
 
 ### API 配置
@@ -301,6 +307,12 @@ bot_uin = ""                # 发送合并转发节点时使用的 bot QQ
 - 这意味着推文链接会被发送到第三方服务器，请评估是否可接受此外部数据流转。
 - **二次确认机制**：即使 `enable_twitter = true`，还必须额外开启 `twitter_confirm_thirdparty = true` 才会实际解析 Twitter/X 链接。这是强制性的知情同意机制，确保用户明确知悉推文链接会被转发到第三方服务。关闭时会在日志中输出警告。
 - 与上游一致，Twitter/X 解析不再使用账号 Cookie。
+
+### TikWM（TikTok 图文解析）
+
+- **重要提示**：TikTok 图文作品（`/photo/` 链接）的解析器（`core/parsers/tiktok.py`）会把作品链接提交到第三方服务 TikWM 的接口（`https://www.tikwm.com/api/`）以获取图片列表。
+- 普通 TikTok 视频不走该接口，由 yt-dlp 直接下载。
+- **二次确认机制**：即使 `enable_tiktok = true`，还必须额外开启 `tiktok_confirm_thirdparty = true` 才会通过 TikWM 解析图文作品。关闭时图文作品会提示解析失败，视频解析不受影响。
 
 ### 腾讯元宝（微信视频号解析）
 

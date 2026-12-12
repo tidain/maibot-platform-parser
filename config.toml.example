@@ -1,7 +1,7 @@
 [plugin]
 name = "multi_platform_parser"
-config_version = "1.8.0"
-version = "1.8.0"
+config_version = "1.8.1"
+version = "1.8.1"
 enabled = true
 admin_qqs = []
 
@@ -45,6 +45,7 @@ enable_weishi = true        # 微视公开视频
 enable_qqchannel = true     # 腾讯频道公开帖子
 enable_fanqie = true        # 番茄小说作品页
 enable_wechat_article = true  # 微信公众号文章
+enable_tieba = true         # 百度贴吧帖子首帖
 
 group_whitelist = []
 block_ai_reply = true
@@ -60,6 +61,7 @@ source_max_minutes = 8         # 视频最大时长（分钟），范围：1-60
 require_at_in_group = true     # 群聊中必须@机器人才触发解析
 enable_reply_parse = false     # 开启引用（回复）消息中的链接解析
 metube_url = "http://127.0.0.1:8081"  # 自建 Metube 服务地址
+video_skip_header = false      # 视频链接不重复发送UP主/标题/简介，只发视频本身
 
 [more]
 pixiv_encrypt_image_group = true      # 群聊Pixiv图片混淆（仅R18/R18G作品，默认开启）
@@ -68,6 +70,7 @@ twitter_confirm_thirdparty = false    # Twitter第三方服务确认（推文链
 shipinhao_confirm_thirdparty = false  # 微信视频号第三方服务确认（分享链接会转发到腾讯元宝，开启表示知悉并同意）
 qzone_confirm_thirdparty = false      # QQ空间SnowLuma确认（通过SnowLuma获取登录态凭证，开启表示知悉并同意）
 metube_confirm = false                # Metube确认（链接提交到自建Metube服务，开启表示知悉并同意）
+tiktok_confirm_thirdparty = false     # TikTok图文第三方确认（图文作品链接会提交到 tikwm.com，开启表示知悉并同意）
 
 [network]
 proxy = ""
@@ -108,6 +111,7 @@ proxy_weishi = false
 proxy_qqchannel = false
 proxy_fanqie = false
 proxy_wechat_article = false
+proxy_tieba = false
 common_timeout = 30
 download_timeout = 120
 download_retry_times = 1
@@ -133,6 +137,7 @@ pixiv = ""
 allcpp = ""
 qzone = ""
 linuxdo = ""
+tieba = ""
 
 [api]
 host = "127.0.0.1"

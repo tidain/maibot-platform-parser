@@ -34,6 +34,7 @@ class ParserItem:
     video_codec: str = "h264"
     video_format: str = "mp4"
     delete_after_fetch: bool = False
+    use_tikwm: bool = False
 
 
 class ParserConfig:
@@ -93,6 +94,7 @@ class PluginConfig:
         nga_cookies: str = "",
         shipinhao_cookies: str = "",
         tiktok_cookies: str = "",
+        tiktok_use_tikwm: bool = False,
         twitter_cookies: str = "",
         weibo_cookies: str = "",
         youtube_cookies: str = "",
@@ -226,6 +228,7 @@ class PluginConfig:
                     enable="tiktok" in enabled,
                     use_proxy="tiktok" in proxy_platforms,
                     cookies=tiktok_cookies,
+                    use_tikwm=tiktok_use_tikwm,
                 ),
                 ParserItem(
                     "twitter",

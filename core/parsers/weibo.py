@@ -257,7 +257,38 @@ class WeiBoParser(BaseParser):
         # 用 bytes 更稳，避免编码歧义
         weibo_data = msgspec.json.decode(await resp.read(), type=WeiboResponse).data
 
+        # 长微博正文在详情接口里是截断的，需要再请求一次展开接口
+        if weibo_data.is_long_text:
+            if long_text := await self._fetch_long_text(weibo_id):
+                weibo_data.text = long_text
+
         return self.build_weibo_data(weibo_data)
+
+    async def _fetch_long_text(self, weibo_id: str) -> str | None:
+        """拉取长微博的完整正文 HTML。"""
+        headers = {
+            "accept": "application/json, text/plain, */*",
+            "referer": f"https://m.weibo.cn/detail/{weibo_id}",
+            "origin": "https://m.weibo.cn",
+            "x-requested-with": "XMLHttpRequest",
+            "mweibo-pwa": "1",
+        }
+        try:
+            async with self.session.get(
+                "https://m.weibo.cn/statuses/extend",
+                params={"id": weibo_id},
+                headers=headers,
+            ) as resp:
+                if resp.status != 200:
+                    return None
+                payload = await resp.json()
+        except (ClientError, ValueError):
+            return None
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict):
+            return None
+        long_text = data.get("longTextContent")
+        return str(long_text) if long_text else None
 
     def build_weibo_data(self, data: "WeiboData"):
         contents = []
@@ -372,6 +403,7 @@ class WeiboData(Struct):
     pics: list[Pic] | None = None
     page_info: PageInfo | None = None
     retweeted_status: "WeiboData | None" = None  # 转发微博
+    is_long_text: bool = msgspec.field(default=False, name="isLongText")
 
     @property
     def title(self) -> str | None:

@@ -137,7 +137,11 @@ class NGAParser(BaseParser):
         time_tag = soup.find(id="postdate0")
         if time_tag and isinstance(time_tag, Tag):
             timestr = time_tag.get_text(strip=True)
-            timestamp = int(time.mktime(time.strptime(timestr, "%Y-%m-%d %H:%M")))
+            try:
+                timestamp = int(time.mktime(time.strptime(timestr, "%Y-%m-%d %H:%M")))
+            except ValueError:
+                # 时间格式异常（如夹带多余字符）时不影响整帖解析
+                timestamp = None
 
         # 提取文本 - postcontent0
         text = None
@@ -146,8 +150,7 @@ class NGAParser(BaseParser):
         if content_tag and isinstance(content_tag, Tag):
             text = content_tag.get_text("\n", strip=True)
             # 清理 BBCode 标签并限制长度
-            img_urls: list[str] = re.findall(r"\[img\](.*?)\[/img\]", text)
-            img_urls = [self.base_img_url + url[1:] for url in img_urls]
+            img_urls = self.extract_image_urls(text)
             contents.extend(self.create_image_contents(img_urls))
             text = self.clean_nga_text(text)
 
@@ -159,6 +162,30 @@ class NGAParser(BaseParser):
             contents=contents,
             timestamp=timestamp,
         )
+
+    def extract_image_urls(self, text: str) -> list[str]:
+        """从 BBCode 文本中还原图片直链，兼容相对路径、协议相对地址与表情占位。"""
+        urls: list[str] = []
+        seen: set[str] = set()
+        for raw in re.findall(r"\[img\](.*?)\[/img\]", text, re.DOTALL):
+            candidate = raw.strip()
+            if not candidate:
+                continue
+            if candidate.startswith("//"):
+                candidate = "https:" + candidate
+            elif candidate.startswith("http://"):
+                candidate = "https://" + candidate[len("http://"):]
+            elif not candidate.startswith("https://"):
+                # NGA 附件常用 ./mon_202401/01/xxx.jpg 形式
+                relative = candidate[1:] if candidate.startswith(("/", ".")) else candidate
+                if relative.startswith("/"):
+                    relative = relative[1:]
+                candidate = f"{self.base_img_url}/{relative}"
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            urls.append(candidate)
+        return urls
 
     @staticmethod
     def clean_nga_text(text: str, max_length: int = 500) -> str:
