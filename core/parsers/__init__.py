@@ -12,7 +12,6 @@ from .qzone import QZoneParser
 from .shipinhao import ShipinhaoParser
 from .tiktok import TikTokParser
 from .weibo import WeiBoParser
-from .xhs import XHSParser
 from .xiaoheihe import XiaoheiheParser
 from .youtube import YouTubeParser
 from .zhihu import ZhihuParser
@@ -33,7 +32,6 @@ __all__ = [
     "TikTokParser",
     "WeiBoParser",
     "XiaoheiheParser",
-    "XHSParser",
     "YouTubeParser",
     "ZhihuParser",
     "IwaraParser",
