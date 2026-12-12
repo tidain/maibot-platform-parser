@@ -111,6 +111,7 @@
 | `开启解析` | 开启当前会话的链接解析 | 管理员 |
 | `关闭解析` | 关闭当前会话的链接解析 | 管理员 |
 | `登录B站` / `blogin` / `登录b站` | 扫码登录B站获取Cookie | 管理员 |
+| `登录小黑盒` / `登录黑盒` | 扫码登录小黑盒获取Cookie | 管理员 |
 
 ## 配置
 
@@ -341,6 +342,8 @@ bot_uin = ""                # 发送合并转发节点时使用的 bot QQ
 - **目录约定**：按 MaiBot 插件规范，持久化凭据存放在 Host 注入的 `ctx.paths.data_dir`（默认 `data/plugins/<插件ID>/`），下载缓存存放在 `ctx.paths.runtime_dir`（默认 `temp/plugins/<插件ID>/`），插件不再自行拼接宿主根目录。
 - **旧版数据迁移**：若检测到旧版 `<宿主>/data/multi_platform_parser/cookies/`，首次加载时会把 Cookie 复制到新目录，之后不再读取旧路径。
 - **Cookie 明文存储**：各平台 Cookie 和 B站登录凭据（含 `SESSDATA` 等敏感字段）会以明文 JSON 形式写入 `data_dir/cookies/`（如 `bilibili_credential.json`）。
+- **扫码登录结果**：`登录B站`、`登录小黑盒` 成功后会把 Cookie 写入 `data_dir/cookies/<平台>_saved_cookies.txt`（如 `xiaoheihe_saved_cookies.txt`），不会回写 Runner 维护的 `config.toml`。
+- **Cookie 读取优先级**：`[cookies]` 中该平台的配置 → `data_dir/cookies/<平台>_saved_cookies.txt` → 空。因此在配置里手填的 Cookie 会覆盖扫码登录结果，想让扫码结果生效请把对应配置留空。
 - **权限隔离建议**：请确保运行 MaiBot 的服务器/容器对该数据目录设置了合理的文件系统权限，避免其他用户或进程读取。生产环境建议以独立低权限用户运行，并对 `cookies/` 目录设置 `600`/`700` 权限。
 - 这些凭据是解析器类插件功能所需（用于访问需要登录的平台内容），无法避免落盘，请妥善管理。
 

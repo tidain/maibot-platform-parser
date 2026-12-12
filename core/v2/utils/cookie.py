@@ -125,6 +125,9 @@ class CookieJar:
 
     def _sync_config(self) -> None:
         raw = self._config.get_cookies(self._platform)
+        if not raw:
+            # 扫码登录成功后保存的 Cookie，配置留空时作为回退
+            raw = self._read_saved_cookie_file()
         if raw == self._raw_cookies:
             return
         self._cookies.clear()
@@ -132,6 +135,16 @@ class CookieJar:
         self._raw_cookies = raw
         # The downloader file is derived from the current configuration.
         self._cookie_file.unlink(missing_ok=True)
+
+    def _read_saved_cookie_file(self) -> str:
+        """读取扫码登录保存的 Cookie 文本，不存在时返回空串。"""
+        path = self._config.cookie_dir / f"{self._platform}_saved_cookies.txt"
+        if not path.is_file():
+            return ""
+        try:
+            return path.read_text(encoding="utf-8").strip(" \n")
+        except OSError:
+            return ""
 
     @property
     def cookies(self) -> list[Cookie]:

@@ -27,6 +27,7 @@ from ...utils.live_photo import live_photo
 from ..base import BaseParser, handle
 from . import game, post
 from .constants import API_BASE_URL, V4_DATA, V4_EP
+from .login import XiaoheiheLogin
 from .signature import sign_path
 
 
@@ -47,6 +48,9 @@ class XiaoheiheParser(BaseParser):
                 "origin": self.BASE_URL,
             }
         )
+        self.login = XiaoheiheLogin(config, self.headers)
+        self.login_flow = self.login.run
+        self.check_login = self.login.check
         self.downloader = AiohttpDownloader(
             config, headers=self.headers, proxy=self.proxy
         )

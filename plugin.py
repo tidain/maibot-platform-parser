@@ -36,8 +36,8 @@ class PluginSectionConfig(PluginConfigBase):
     __ui_order__ = 0
 
     name: str = Field(default="multi_platform_parser", description="插件名称", json_schema_extra={"hidden": True})
-    config_version: str = Field(default="1.12.0", description="配置文件版本", json_schema_extra={"hidden": True})
-    version: str = Field(default="1.12.0", description="插件版本", json_schema_extra={"hidden": True})
+    config_version: str = Field(default="1.13.0", description="配置文件版本", json_schema_extra={"hidden": True})
+    version: str = Field(default="1.13.0", description="插件版本", json_schema_extra={"hidden": True})
     enabled: bool = Field(default=True, description="是否启用插件", json_schema_extra={"label": "启用插件", "hint": "关闭后插件完全停止工作", "order": 0})
     admin_qqs: list[str] = Field(default_factory=list, description="管理员QQ号列表", json_schema_extra={"label": "管理员QQ号", "hint": "只有管理员可以使用开启/关闭解析和登录B站命令，支持多个QQ号", "order": 1})
 
@@ -1049,6 +1049,90 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             self.ctx.logger.warning("B站登录失败: %s", exc)
             await self._send_text_safe(f"登录失败: {exc}", stream_id)
             return True, f"登录失败: {exc}", 2
+
+    @Command("login_xiaoheihe", pattern=r"^(登录小黑盒|登录黑盒)$")
+    async def login_xiaoheihe(self, **kwargs):
+        """扫码登录小黑盒（仅管理员）"""
+        stream_id = str(kwargs.get("stream_id", "") or "")
+        user_id = self._get_user_id(kwargs) or ""
+        if not self._is_admin(user_id):
+            await self._send_text_safe("权限不足，只有管理员可以执行此命令", stream_id)
+            return True, "权限不足", 2
+
+        parser = next(
+            (p for p in self._parsers if p.platform.name == "xiaoheihe"), None
+        )
+        login_flow = getattr(parser, "login_flow", None) if parser else None
+        if login_flow is None:
+            await self._send_text_safe(
+                "小黑盒解析器未启用，或当前版本不支持扫码登录", stream_id
+            )
+            return True, "小黑盒解析器不可用", 2
+
+        from .core.v2.models import LoginEvent, LoginStatus
+
+        stop_status = {
+            LoginStatus.EXPIRED,
+            LoginStatus.TIMEOUT,
+            LoginStatus.FAILED,
+            LoginStatus.CREDENTIALS_REJECTED,
+            LoginStatus.VERIFICATION_REQUIRED,
+            LoginStatus.BROWSER_COOKIE_REQUIRED,
+        }
+        try:
+            async for event in login_flow():
+                if isinstance(event, LoginEvent):
+                    if event.status == LoginStatus.QR_READY and event.qr_code:
+                        await self._send_image_safe(
+                            base64.b64encode(event.qr_code).decode(), stream_id
+                        )
+                        await self._send_text_safe(
+                            "请使用小黑盒 App 扫描上方二维码登录", stream_id
+                        )
+                    else:
+                        await self._send_text_safe(
+                            self._login_status_text("小黑盒", event.status), stream_id
+                        )
+                    if event.status in stop_status:
+                        break
+                else:
+                    path = self._save_login_cookies("xiaoheihe", event.cookies)
+                    await self._send_text_safe(
+                        f"小黑盒登录成功，Cookie 已保存为 {path.name}", stream_id
+                    )
+                    break
+            return True, "登录流程已完成", 2
+        except Exception as exc:
+            self.ctx.logger.warning("小黑盒登录失败: %s", exc)
+            await self._send_text_safe(f"小黑盒登录失败：{exc}", stream_id)
+            return True, f"登录失败: {exc}", 2
+
+    @staticmethod
+    def _login_status_text(display_name: str, status: Any) -> str:
+        """把登录状态映射成用户可读的中文提示。"""
+        from .core.v2.models import LoginStatus
+
+        messages = {
+            LoginStatus.QR_READY: "请扫描二维码登录",
+            LoginStatus.SCANNED: f"已扫码，请在{display_name} App 中确认登录",
+            LoginStatus.SUCCESS: f"{display_name}登录成功",
+            LoginStatus.EXPIRED: "二维码已过期，请重新发送登录命令",
+            LoginStatus.TIMEOUT: "登录超时，请重新发送登录命令",
+            LoginStatus.FAILED: f"{display_name}登录失败，请稍后重试",
+            LoginStatus.CREDENTIALS_REJECTED: "平台未返回有效凭据，请重新扫码",
+            LoginStatus.VERIFICATION_REQUIRED: "平台要求完成额外验证，请在 App 内完成后再试",
+            LoginStatus.BROWSER_COOKIE_REQUIRED: "该登录方式需要浏览器 Cookie，请手动填写配置",
+            LoginStatus.BUSY: "已有登录流程在进行，请稍后再试",
+        }
+        return messages.get(status, f"{display_name}登录状态：{status}")
+
+    def _save_login_cookies(self, platform: str, cookie_header: str) -> Path:
+        """把扫码登录得到的 Cookie 写入插件数据目录。"""
+        cookie_dir = self._data_dir() / "cookies"
+        cookie_dir.mkdir(parents=True, exist_ok=True)
+        path = cookie_dir / f"{platform}_saved_cookies.txt"
+        path.write_text(cookie_header.strip() + "\n", encoding="utf-8")
+        return path
 
 
 def create_plugin() -> MultiPlatformParserPlugin:
