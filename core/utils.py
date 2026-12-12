@@ -230,6 +230,94 @@ async def concat_videos(paths: list[Path], output_path: Path) -> Path:
         await safe_unlink(list_file)
 
 
+async def mux_background_audio(
+    video_path: Path,
+    audio_path: Path,
+    output_path: Path,
+    *,
+    start: float = 0,
+) -> Path:
+    """把配乐混入视频：原视频有音轨时与其混音，否则直接替换为配乐。
+
+    Args:
+        video_path: 本地视频文件
+        audio_path: 配乐文件，会循环播放以覆盖整段视频
+        output_path: 输出文件
+        start: 配乐起始偏移（秒）
+
+    Returns:
+        Path: 处理后的视频路径
+    """
+    has_audio = await _has_audio_stream(video_path)
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-y",
+        "-v",
+        "error",
+        "-i",
+        str(video_path),
+        "-stream_loop",
+        "-1",
+        "-ss",
+        str(start),
+        "-i",
+        str(audio_path),
+        "-map",
+        "0:v:0",
+    ]
+    if has_audio:
+        cmd.extend(
+            [
+                "-filter_complex",
+                "[0:a:0][1:a:0]amix=inputs=2:duration=first[audio]",
+                "-map",
+                "[audio]",
+            ]
+        )
+    else:
+        cmd.extend(["-map", "1:a:0"])
+    cmd.extend(
+        [
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-profile:a",
+            "aac_low",
+            "-b:a",
+            "128k",
+            "-movflags",
+            "+faststart",
+            "-shortest",
+            str(output_path),
+        ]
+    )
+    await exec_ffmpeg_cmd(cmd)
+    logger.info(f"配乐混入成功: {output_path.name}, {fmt_size(output_path)}")
+    return output_path
+
+
+async def _has_audio_stream(video_path: Path) -> bool:
+    """用 ffprobe 判断视频是否包含音轨。"""
+    process = await asyncio.create_subprocess_exec(
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=index",
+        "-of",
+        "csv=p=0",
+        str(video_path),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    stdout, _ = await process.communicate()
+    return process.returncode == 0 and bool(stdout.strip())
+
+
 def fmt_size(file_path: Path) -> str:
     """格式化文件大小
 

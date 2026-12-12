@@ -32,15 +32,28 @@ class Author(Struct):
     avatar_thumb: Avatar
 
 
+class Music(Struct):
+    play_url: PlayAddr | None = None
+    duration: int = 0
+
+
 class SlidesData(Struct):
     author: Author
     desc: str
     create_time: int
     images: list[Image]
+    music: Music | None = None
 
     @property
     def name(self) -> str:
         return self.author.nickname
+
+    @property
+    def music_url(self) -> str | None:
+        """作品配乐地址，接口未返回时为空"""
+        if self.music is None or self.music.play_url is None:
+            return None
+        return choice(self.music.play_url.url_list) if self.music.play_url.url_list else None
 
     @property
     def avatar_url(self) -> str:

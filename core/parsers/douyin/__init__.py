@@ -15,7 +15,7 @@ logger = logging.getLogger("plugin.multi_platform_parser.core")
 from ...config import PluginConfig
 from ...cookie import CookieJar
 from ...data import VideoContent
-from ...utils import concat_videos
+from ...utils import concat_videos, mux_background_audio
 from ..base import (
     BaseParser,
     Downloader,
@@ -380,16 +380,13 @@ class DouyinParser(BaseParser):
             )
 
         dynamic_urls = [dynamic for _, dynamic in items if dynamic]
-        if len(dynamic_urls) == 1:
-            logger.debug("[抖音] 检测到 1 段实况短片")
-            contents.extend(
-                self.create_dynamic_contents(
-                    dynamic_urls, headers=self.android_headers
+        if dynamic_urls:
+            logger.debug(f"[抖音] 检测到 {len(dynamic_urls)} 段实况短片")
+            contents.append(
+                self._create_slides_video(
+                    dynamic_urls, video_id, music_url=slides_data.music_url
                 )
             )
-        elif len(dynamic_urls) > 1:
-            logger.debug(f"[抖音] 检测到 {len(dynamic_urls)} 段实况短片，合成一条视频")
-            contents.append(self._create_slides_video(dynamic_urls, video_id))
 
         # 构建作者
         author = self.create_author(
@@ -403,8 +400,10 @@ class DouyinParser(BaseParser):
             timestamp=slides_data.create_time,
         )
 
-    def _create_slides_video(self, urls: list[str], video_id: str):
-        """把多段实况短片按顺序合成一条视频，合成失败时退回第一段。"""
+    def _create_slides_video(
+        self, urls: list[str], video_id: str, *, music_url: str | None = None
+    ):
+        """把多段实况短片按顺序合成一条视频，有配乐时一并混入，失败时退回第一段。"""
 
         async def build() -> Path:
             tasks = [
@@ -415,10 +414,29 @@ class DouyinParser(BaseParser):
             ]
             paths = await asyncio.gather(*tasks)
             output = self.cfg.cache_dir / f"douyin-slides-{video_id}.mp4"
+            if len(paths) < 2:
+                return paths[0]
             try:
                 return await concat_videos(list(paths), output)
             except Exception as exc:
                 logger.warning(f"[抖音] 实况短片合成失败，仅发送第一段: {exc}")
                 return paths[0]
 
-        return VideoContent(asyncio.create_task(build()))
+        async def build_with_music() -> Path:
+            combined = await build()
+            if not music_url:
+                return combined
+            try:
+                music_path = await self.downloader.download_audio(
+                    music_url, headers=self.android_headers, proxy=self.proxy
+                )
+                return await mux_background_audio(
+                    combined,
+                    music_path,
+                    combined.with_name(f"{combined.stem}-bgm.mp4"),
+                )
+            except Exception as exc:
+                logger.warning(f"[抖音] 实况配乐混入失败，改为无声发送: {exc}")
+                return combined
+
+        return VideoContent(asyncio.create_task(build_with_music()))
