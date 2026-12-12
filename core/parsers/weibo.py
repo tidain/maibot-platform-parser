@@ -1,6 +1,6 @@
 from re import Match, sub
 from time import time
-from typing import ClassVar
+from typing import Any, ClassVar
 from uuid import uuid4
 
 import msgspec
@@ -10,7 +10,7 @@ from msgspec import Struct
 
 from ..config import PluginConfig
 from ..cookie import CookieJar
-from ..data import MediaContent
+from ..data import DynamicContent, MediaContent
 from ..download import Downloader
 from .base import BaseParser, ParseException, Platform, handle
 
@@ -293,14 +293,54 @@ class WeiBoParser(BaseParser):
     def build_weibo_data(self, data: "WeiboData"):
         contents = []
 
-        # 添加视频内容
-        if video_url := data.video_url:
-            cover_url = data.cover_url
-            contents.append(self.create_video_content(video_url, cover_url))
+        # 图文混排微博按发布顺序输出；接口提供 mix_media_info 时才可用
+        mixed = data.mix_media_info
+        if mixed and mixed.items:
+            for item in mixed.items:
+                try:
+                    if item.type == "pic":
+                        pic = msgspec.convert(item.data, Pic)
+                        if live_url := pic.live_url:
+                            # 实况照片：先发静态图，再发对应短片
+                            still_url = pic.still_url or pic.large.url
+                            contents.extend(self.create_image_contents([still_url]))
+                            contents.append(
+                                DynamicContent(
+                                    self.downloader.download_video(
+                                        live_url,
+                                        headers=self.headers,
+                                        proxy=self.proxy,
+                                    )
+                                )
+                            )
+                        else:
+                            contents.extend(
+                                self.create_image_contents([pic.large.url])
+                            )
+                    elif item.type == "video":
+                        page = msgspec.convert(item.data, PageInfo)
+                        video_url = page.urls.get_video_url() if page.urls else None
+                        if video_url:
+                            cover = (
+                                page.page_pic.url
+                                if page.page_pic
+                                else None
+                            )
+                            contents.append(
+                                self.create_video_content(video_url, cover)
+                            )
+                except (msgspec.ValidationError, KeyError, AttributeError):
+                    continue
 
-        # 添加图片内容
-        if image_urls := data.image_urls:
-            contents.extend(self.create_image_contents(image_urls))
+        if not contents:
+            # 添加视频内容
+            if video_url := data.video_url:
+                cover_url = data.cover_url
+                contents.append(self.create_video_content(video_url, cover_url))
+
+            # 添加图片内容
+            if image_urls := data.image_urls:
+                contents.extend(self.create_image_contents(image_urls))
 
         # 构建作者
         author = self.create_author(data.display_name, data.user.profile_image_url)
@@ -360,6 +400,17 @@ class LargeInPic(Struct):
 class Pic(Struct):
     url: str
     large: LargeInPic
+    type: str = ""
+    """图片类型，livephoto 表示实况照片"""
+    video: str | None = None
+    """实况照片对应的短片地址"""
+    still_url: str | None = None
+    """实况照片的静态封面"""
+
+    @property
+    def live_url(self) -> str | None:
+        """实况照片短片地址，普通动图不返回"""
+        return self.video if self.type == "livephoto" else None
 
 
 class Urls(Struct):
@@ -404,6 +455,7 @@ class WeiboData(Struct):
     page_info: PageInfo | None = None
     retweeted_status: "WeiboData | None" = None  # 转发微博
     is_long_text: bool = msgspec.field(default=False, name="isLongText")
+    mix_media_info: "MixMediaInfo | None" = None
 
     @property
     def title(self) -> str | None:
@@ -456,3 +508,12 @@ class WeiboData(Struct):
 class WeiboResponse(Struct):
     ok: int
     data: WeiboData
+
+
+class MixMediaItem(Struct):
+    type: str
+    data: Any = None
+
+
+class MixMediaInfo(Struct):
+    items: list[MixMediaItem]

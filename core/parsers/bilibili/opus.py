@@ -27,7 +27,7 @@ class Author(Struct):
     face: str
     mid: int
     pub_time: str
-    pub_ts: int
+    pub_ts: str | int | float
 
 
 class Image(Struct):
@@ -113,7 +113,9 @@ class OpusItem(Struct):
 
     @property
     def name_avatar(self) -> tuple[str, str]:
-        author_module = next(module.module_author for module in self.item.modules if module.module_author)
+        author_module = next(
+            module.module_author for module in self.item.modules if module.module_author
+        )
         return author_module.name, author_module.face
 
     @property
@@ -121,7 +123,10 @@ class OpusItem(Struct):
         """获取发布时间戳"""
         for module in self.item.modules:
             if module.module_type == "MODULE_TYPE_AUTHOR" and module.module_author:
-                return module.module_author.pub_ts
+                try:
+                    return int(float(module.module_author.pub_ts))
+                except (ValueError, TypeError):
+                    return None
         return None
 
     def gen_text_img(self) -> Generator[TextNode | ImageNode, None, None]:
@@ -131,7 +136,9 @@ class OpusItem(Struct):
                 for paragraph in module.module_content.paragraphs:
                     # 处理文本段落
                     if paragraph.text and paragraph.text.nodes:
-                        text_content = self._extract_text_from_nodes(paragraph.text.nodes)
+                        text_content = self._extract_text_from_nodes(
+                            paragraph.text.nodes
+                        )
                         text_content = text_content.strip()
                         if text_content:
                             yield TextNode(text="\n\n" + text_content)
@@ -145,9 +152,10 @@ class OpusItem(Struct):
         """从节点列表中提取文本内容"""
         text_content = ""
         for node in nodes:
-            if node.get("type") in [
-                "TEXT_NODE_TYPE_WORD",
-                "TEXT_NODE_TYPE_RICH",
-            ] and node.get("word"):
+            node_type = node.get("type")
+            if node_type == "TEXT_NODE_TYPE_WORD" and node.get("word"):
                 text_content += node["word"].get("words", "")
+            elif node_type == "TEXT_NODE_TYPE_RICH" and node.get("rich"):
+                rich = node["rich"]
+                text_content += rich.get("text") or rich.get("orig_text", "")
         return text_content

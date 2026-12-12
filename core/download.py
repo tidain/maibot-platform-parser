@@ -1,5 +1,5 @@
 from asyncio import Task, TimeoutError, create_task, gather, sleep, to_thread
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
 from functools import wraps
 from pathlib import Path
 from typing import Any, ParamSpec, TypeVar
@@ -89,8 +89,9 @@ class Downloader:
         file_name: str | None = None,
         headers: dict[str, str] | None = None,
         proxy: str | None | object = ...,
+        backup_urls: Sequence[str] = (),
     ) -> Path:
-        """流式下载"""
+        """流式下载，主地址失败时按顺序切换备用地址"""
         if not file_name:
             file_name = generate_file_name(url)
         file_path = self.cfg.cache_dir / file_name
@@ -99,57 +100,60 @@ class Downloader:
             return file_path
         headers = headers or self.default_headers
         retries = self.cfg.download_retry_times
-        for attempt in range(retries + 1):
-            try:
-                async with self.client.get(
-                    url, headers=headers, allow_redirects=True, proxy=proxy
-                ) as response:
-                    if response.status >= 400:
-                        raise ClientError(f"HTTP {response.status} {response.reason}")
-                    content_length = response.content_length
-                    max_bytes = self.max_size * 1024 * 1024
+        last_error: Exception | None = None
+        for candidate in (url, *backup_urls):
+            for attempt in range(retries + 1):
+                try:
+                    async with self.client.get(
+                        candidate, headers=headers, allow_redirects=True, proxy=proxy
+                    ) as response:
+                        if response.status >= 400:
+                            raise ClientError(f"HTTP {response.status} {response.reason}")
+                        content_length = response.content_length
+                        max_bytes = self.max_size * 1024 * 1024
 
-                    if content_length == 0:
-                        logger.warning(f"媒体 url: {url}, 大小为 0, 取消下载")
-                        raise ZeroSizeException
-                    if content_length and content_length > max_bytes:
-                        logger.warning(
-                            f"媒体 url: {url} 大小 {content_length / 1024 / 1024:.2f} MB 超过 {self.max_size} MB, 取消下载"
-                        )
-                        raise SizeLimitException
+                        if content_length == 0:
+                            logger.warning(f"媒体 url: {candidate}, 大小为 0, 取消下载")
+                            raise ZeroSizeException
+                        if content_length and content_length > max_bytes:
+                            logger.warning(
+                                f"媒体 url: {candidate} 大小 {content_length / 1024 / 1024:.2f} MB 超过 {self.max_size} MB, 取消下载"
+                            )
+                            raise SizeLimitException
 
-                    downloaded = 0
-                    with self.get_progress_bar(file_name, content_length) as bar:
-                        async with aiofiles.open(file_path, "wb") as file:
-                            async for chunk in response.content.iter_chunked(
-                                1024 * 1024
-                            ):
-                                downloaded += len(chunk)
-                                if downloaded > max_bytes:
-                                    raise SizeLimitException
-                                await file.write(chunk)
-                                bar.update(len(chunk))
+                        downloaded = 0
+                        with self.get_progress_bar(file_name, content_length) as bar:
+                            async with aiofiles.open(file_path, "wb") as file:
+                                async for chunk in response.content.iter_chunked(
+                                    1024 * 1024
+                                ):
+                                    downloaded += len(chunk)
+                                    if downloaded > max_bytes:
+                                        raise SizeLimitException
+                                    await file.write(chunk)
+                                    bar.update(len(chunk))
 
-                    if downloaded == 0:
-                        logger.warning(f"媒体 url: {url}, 实际大小为 0, 取消下载")
-                        raise ZeroSizeException
-                    if content_length and downloaded < content_length:
-                        raise ClientError(
-                            f"HTTP payload incomplete {downloaded}/{content_length}"
-                        )
+                        if downloaded == 0:
+                            logger.warning(f"媒体 url: {candidate}, 实际大小为 0, 取消下载")
+                            raise ZeroSizeException
+                        if content_length and downloaded < content_length:
+                            raise ClientError(
+                                f"HTTP payload incomplete {downloaded}/{content_length}"
+                            )
 
-                return file_path
-            except (ZeroSizeException, SizeLimitException):
-                await safe_unlink(file_path)
-                raise
-            except (ClientError, TimeoutError) as exc:
-                await safe_unlink(file_path)
-                if attempt < retries:
-                    await sleep(1 + attempt)
-                    continue
-                logger.exception(f"下载失败 | url: {url}, file_path: {file_path}")
-                raise DownloadException("媒体下载失败") from exc
-        raise DownloadException("媒体下载失败")
+                    return file_path
+                except (ZeroSizeException, SizeLimitException):
+                    await safe_unlink(file_path)
+                    raise
+                except (ClientError, TimeoutError) as exc:
+                    await safe_unlink(file_path)
+                    last_error = exc
+                    if attempt < retries:
+                        await sleep(1 + attempt)
+                        continue
+                    logger.warning(f"下载失败, 尝试备用地址 | url: {candidate}")
+        logger.exception(f"下载失败 | url: {url}, file_path: {file_path}")
+        raise DownloadException("媒体下载失败") from last_error
 
     @staticmethod
     def get_progress_bar(desc: str, total: int | None = None) -> tqdm:
@@ -180,11 +184,16 @@ class Downloader:
         video_name: str | None = None,
         headers: dict[str, str] | None = None,
         proxy: str | None = None,
+        backup_urls: Sequence[str] = (),
     ) -> Path:
         if video_name is None:
             video_name = generate_file_name(url, ".mp4")
         return await self.streamd(
-            url, file_name=video_name, headers=headers, proxy=proxy
+            url,
+            file_name=video_name,
+            headers=headers,
+            proxy=proxy,
+            backup_urls=backup_urls,
         )
 
     @auto_task
@@ -195,11 +204,16 @@ class Downloader:
         audio_name: str | None = None,
         headers: dict[str, str] | None = None,
         proxy: str | None = None,
+        backup_urls: Sequence[str] = (),
     ) -> Path:
         if audio_name is None:
             audio_name = generate_file_name(url, ".mp3")
         return await self.streamd(
-            url, file_name=audio_name, headers=headers, proxy=proxy
+            url,
+            file_name=audio_name,
+            headers=headers,
+            proxy=proxy,
+            backup_urls=backup_urls,
         )
 
     @auto_task
@@ -252,13 +266,19 @@ class Downloader:
         output_path: Path,
         headers: dict[str, str] | None = None,
         proxy: str | None = None,
+        video_backups: Sequence[str] = (),
+        audio_backups: Sequence[str] = (),
     ) -> Path:
         """
         download video and audio file by url with stream and merge
         """
         v_path, a_path = await gather(
-            self.download_video(v_url, headers=headers, proxy=proxy),
-            self.download_audio(a_url, headers=headers, proxy=proxy),
+            self.download_video(
+                v_url, headers=headers, proxy=proxy, backup_urls=video_backups
+            ),
+            self.download_audio(
+                a_url, headers=headers, proxy=proxy, backup_urls=audio_backups
+            ),
         )
         await merge_av(v_path=v_path, a_path=a_path, output_path=output_path)
         return output_path

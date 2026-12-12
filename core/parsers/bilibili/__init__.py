@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import dataclass
 from re import Match
 from typing import ClassVar
 
@@ -29,6 +30,16 @@ except Exception as e:
     raise ModuleNotFoundError(
         f"curl_cffi is required by bilibili parser but not installed: {e}"
     ) from e
+
+
+@dataclass(frozen=True, slots=True)
+class DownloadURLs:
+    """视频与音频的下载地址，附带备用 CDN 地址"""
+
+    video: str
+    audio: str | None = None
+    video_backups: tuple[str, ...] = ()
+    audio_backups: tuple[str, ...] = ()
 
 
 class BilibiliParser(BaseParser):
@@ -76,14 +87,14 @@ class BilibiliParser(BaseParser):
     async def _parse_bv_bm(self, searched: Match[str]):
         bvid = searched.group("bvid")
         page = int(searched.group("page_num") or 1)
-        _, a_url = await self.extract_download_urls(bvid=bvid, page_index=page - 1)
-        if not a_url:
+        urls = await self.extract_download_urls(bvid=bvid, page_index=page - 1)
+        if not urls.audio:
             raise ParseException("未找到音频链接")
-        audio = self.create_audio_content(a_url)
+        audio = self.create_audio_content(urls.audio)
         return self.result(
             title=f"BiliBili_audio_{bvid}",
             contents=[audio],
-            url=a_url,
+            url=urls.audio,
         )
 
     @handle("av", r"^av(?P<avid>\d{6,})(?:\s)?(?P<page_num>\d{1,3})?$")
@@ -175,25 +186,28 @@ class BilibiliParser(BaseParser):
             output_path = self.cfg.cache_dir / f"{video_info.bvid}-{page_num}.mp4"
             if output_path.exists():
                 return output_path
-            v_url, a_url = await self.extract_download_urls(
+            urls = await self.extract_download_urls(
                 video=video, page_index=page_info.index
             )
             if page_info.duration > self.cfg.max_duration:
                 raise DurationLimitException
-            if a_url is not None:
+            if urls.audio is not None:
                 return await self.downloader.download_av_and_merge(
-                    v_url,
-                    a_url,
+                    urls.video,
+                    urls.audio,
                     output_path=output_path,
                     headers=self.headers,
                     proxy=self.proxy,
+                    video_backups=urls.video_backups,
+                    audio_backups=urls.audio_backups,
                 )
             else:
                 return await self.downloader.streamd(
-                    v_url,
+                    urls.video,
                     file_name=output_path.name,
                     headers=self.headers,
                     proxy=self.proxy,
+                    backup_urls=urls.video_backups,
                 )
 
         video_task = asyncio.create_task(download_video())
@@ -397,10 +411,11 @@ class BilibiliParser(BaseParser):
         bvid: str | None = None,
         avid: int | None = None,
         page_index: int = 0,
-    ) -> tuple[str, str | None]:
+    ) -> "DownloadURLs":
         """解析视频下载链接
 
         Args:
+            video (Video | None): 视频对象
             bvid (str | None): bvid
             avid (int | None): avid
             page_index (int): 页索引 = 页码 - 1
@@ -435,15 +450,21 @@ class BilibiliParser(BaseParser):
             raise DownloadException("未找到可下载的视频流（可能是所选编码无对应流）")
         video_stream = streams[0]
         if isinstance(video_stream, MP4StreamDownloadURL):
-            return video_stream.url, None
+            return DownloadURLs(video_stream.url)
         if not isinstance(video_stream, VideoStreamDownloadURL):
             raise DownloadException("未找到可下载的视频流")
         logger.debug(
             f"视频流质量: {video_stream.video_quality.name}, 编码: {video_stream.video_codecs}"
         )
+        video_backups = tuple(video_stream.backup_url or ())
 
         audio_stream = streams[1] if len(streams) > 1 else None
         if not isinstance(audio_stream, AudioStreamDownloadURL):
-            return video_stream.url, None
+            return DownloadURLs(video_stream.url, None, video_backups)
         logger.debug(f"音频流质量: {audio_stream.audio_quality.name}")
-        return video_stream.url, audio_stream.url
+        return DownloadURLs(
+            video_stream.url,
+            audio_stream.url,
+            video_backups,
+            tuple(audio_stream.backup_url or ()),
+        )
