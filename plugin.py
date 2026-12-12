@@ -35,8 +35,8 @@ class PluginSectionConfig(PluginConfigBase):
     __ui_order__ = 0
 
     name: str = Field(default="multi_platform_parser", description="插件名称", json_schema_extra={"hidden": True})
-    config_version: str = Field(default="1.8.2", description="配置文件版本", json_schema_extra={"hidden": True})
-    version: str = Field(default="1.8.2", description="插件版本", json_schema_extra={"hidden": True})
+    config_version: str = Field(default="1.8.3", description="配置文件版本", json_schema_extra={"hidden": True})
+    version: str = Field(default="1.8.3", description="插件版本", json_schema_extra={"hidden": True})
     enabled: bool = Field(default=True, description="是否启用插件", json_schema_extra={"label": "启用插件", "hint": "关闭后插件完全停止工作", "order": 0})
     admin_qqs: list[str] = Field(default_factory=list, description="管理员QQ号列表", json_schema_extra={"label": "管理员QQ号", "hint": "只有管理员可以使用开启/关闭解析和登录B站命令，支持多个QQ号", "order": 1})
 
@@ -220,6 +220,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
     _downloader: Downloader | None = None
     _parsers: list[BaseParser] = []
     _recent: dict[tuple[str, str], float] = {}
+    _inflight: set[tuple[str, str]] = set()
     _blacklist: set[str] = set()
 
     async def on_load(self) -> None:
@@ -403,18 +404,30 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
 
         parser, keyword, searched, url = matched
         session_id = str(message.get("session_id", "") or self._group_or_user_id(message) or "unknown")
-        if self._is_recent(session_id, url):
+        if not self._claim_link(session_id, url):
             return {"action": "abort"} if self.config.parser.block_ai_reply else None
 
         self.ctx.logger.info("Multi platform link detected: %s %s", parser.platform.display_name, url)
         stream_id = str(kwargs.get("stream_id", "") or "")
-        asyncio.create_task(self._process_task(parser, keyword, searched, url, message, stream_id))
+        asyncio.create_task(
+            self._process_task(parser, keyword, searched, url, message, stream_id, session_id)
+        )
 
         if self.config.parser.block_ai_reply:
             return {"action": "abort"}
         return None
 
-    async def _process_task(self, parser: BaseParser, keyword: str, searched: Any, url: str, message: dict[str, Any], stream_id: str) -> None:
+    async def _process_task(
+        self,
+        parser: BaseParser,
+        keyword: str,
+        searched: Any,
+        url: str,
+        message: dict[str, Any],
+        stream_id: str,
+        session_id: str,
+    ) -> None:
+        success = False
         try:
             # 根据群聊/私聊设置Pixiv图片混淆开关
             if parser.platform.name == "pixiv":
@@ -432,9 +445,13 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             if not result.url:
                 result.url = url
             await self._send_result(message, result, stream_id)
+            success = True
         except Exception as exc:
             self.ctx.logger.warning("Multi platform parser failed for %s: %s", url, exc)
             await self._send_text(f"这个链接解析失败了：{exc}", stream_id, message)
+        finally:
+            # 只有成功才进入冷却，失败后可以立即重新尝试
+            self._release_link(session_id, url, success=success)
 
     async def _send_result(self, message: dict[str, Any], result: ParseResult, stream_id: str) -> None:
         media_items = self._flatten_contents(result)
@@ -872,18 +889,30 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         whitelist = [str(item) for item in self.config.parser.group_whitelist if str(item).strip()]
         return not whitelist or group_id in whitelist
 
-    def _is_recent(self, session_id: str, url: str) -> bool:
-        interval = int(self.config.parser.debounce_seconds)
-        if interval <= 0:
-            return False
-        now = time.time()
+    def _claim_link(self, session_id: str, url: str) -> bool:
+        """占用待解析链接：正在处理或成功后冷却期内返回 False。
+
+        与旧实现不同，冷却时间在解析发送成功后才开始计算，
+        解析或发送失败时立即释放，允许重新尝试。
+        """
         key = (session_id, url)
-        expires_at = self._recent.get(key, 0)
-        self._recent[key] = now + interval
+        now = time.time()
         for old_key, old_expires in list(self._recent.items()):
             if old_expires < now:
                 self._recent.pop(old_key, None)
-        return expires_at > now
+        if key in self._inflight or self._recent.get(key, 0) > now:
+            return False
+        self._inflight.add(key)
+        return True
+
+    def _release_link(self, session_id: str, url: str, *, success: bool) -> None:
+        key = (session_id, url)
+        self._inflight.discard(key)
+        if not success:
+            return
+        interval = int(self.config.parser.debounce_seconds)
+        if interval > 0:
+            self._recent[key] = time.time() + interval
 
     def _group_or_user_id(self, message: dict[str, Any]) -> str | None:
         return self._get_group_id(message) or self._get_user_id(message)

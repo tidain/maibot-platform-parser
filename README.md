@@ -81,6 +81,9 @@
 - SDK 调用失败时自动回退到 OneBot HTTP API，确保消息发送可靠性
 - 视频和文件因 SDK 暂不支持，通过 OneBot HTTP API 直接发送（需配置 `[api]` 中的 host/port/token）
 - 群白名单、去重冷却、媒体大小限制
+- 去重冷却在解析并发送成功后才开始计时，解析或发送失败可立即重试
+- B站 DASH 音视频分轨下载前会先探测总大小，超过限制直接提示，不会白下载
+- 抖音不再把聊天中的裸数字识别为作品 ID，请使用分享链接或 `aweme_id:作品ID` 形式
 - 支持代理配置
 - 支持 Cookie 配置以解锁更多内容
 
@@ -164,7 +167,7 @@ enable_wechat_article = true  # 启用微信公众号文章解析（上游 v2 �
 enable_tieba = true         # 启用贴吧解析（上游 v2 移植）
 group_whitelist = []        # 允许自动解析的群号，空列表表示所有群
 block_ai_reply = true       # 命中链接后是否阻止麦麦继续普通聊天
-debounce_seconds = 120      # 同一会话同一链接去重时间（秒）
+debounce_seconds = 120      # 同一会话同一链接去重时间（秒），成功发送后才开始计时
 max_images = 9              # 单条链接最多发送图片数
 max_text_chars = 700        # 摘要正文最大字符数
 send_images = true          # 是否发送图片

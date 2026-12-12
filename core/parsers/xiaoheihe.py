@@ -409,6 +409,10 @@ class XiaoheiheParser(BaseParser):
         )
         status = payload.get("status")
         if status != "ok":
+            # 私密帖会把平台原文提示透传给用户，避免只看到笼统的请求失败
+            message = payload.get("msg")
+            if isinstance(message, str) and "私密内容" in message:
+                raise ParseException(message)
             raise ParseException(f"小黑盒 link/tree 请求失败: {status}")
         result = payload.get("result")
         if not isinstance(result, dict):

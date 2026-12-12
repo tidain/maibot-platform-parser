@@ -14,7 +14,11 @@ logger = logging.getLogger("plugin.multi_platform_parser.core")
 
 from ...config import PluginConfig
 from ...data import ImageContent, MediaContent, Platform
-from ...exception import DownloadException, DurationLimitException
+from ...exception import (
+    DownloadException,
+    DurationLimitException,
+    SizeLimitException,
+)
 from ..base import (
     BaseParser,
     Downloader,
@@ -191,6 +195,10 @@ class BilibiliParser(BaseParser):
             )
             if page_info.duration > self.cfg.max_duration:
                 raise DurationLimitException
+            if urls.audio is not None and await self._exceeds_size_limit(
+                urls.video, urls.audio
+            ):
+                raise SizeLimitException
             if urls.audio is not None:
                 return await self.downloader.download_av_and_merge(
                     urls.video,
@@ -468,3 +476,30 @@ class BilibiliParser(BaseParser):
             video_backups,
             tuple(audio_stream.backup_url or ()),
         )
+
+    async def _exceeds_size_limit(self, v_url: str, a_url: str) -> bool:
+        """下载 DASH 分轨前先探测音视频总大小，避免合并后才发现超限。"""
+        sizes = await asyncio.gather(
+            self._probe_size(v_url),
+            self._probe_size(a_url),
+        )
+        total = sum(sizes)
+        if total <= 0:
+            return False
+        return total > self.cfg.max_size
+
+    async def _probe_size(self, url: str) -> int:
+        """探测媒体大小，失败或超时返回 0 表示未知。"""
+
+        async def probe() -> int:
+            async with self.session.head(
+                url, headers=self.headers, allow_redirects=True
+            ) as resp:
+                if resp.status == 200 and resp.content_length:
+                    return int(resp.content_length)
+            return 0
+
+        try:
+            return await asyncio.wait_for(probe(), timeout=3)
+        except Exception:
+            return 0

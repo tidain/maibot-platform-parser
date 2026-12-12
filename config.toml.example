@@ -1,7 +1,7 @@
 [plugin]
 name = "multi_platform_parser"
-config_version = "1.8.2"
-version = "1.8.2"
+config_version = "1.8.3"
+version = "1.8.3"
 enabled = true
 admin_qqs = []
 

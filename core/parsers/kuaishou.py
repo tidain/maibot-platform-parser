@@ -32,6 +32,8 @@ class KuaiShouParser(BaseParser):
     @handle("kuaishou", r"(?:www\.)?kuaishou\.com/[A-Za-z\d._?%&+\-=/#]+")
     # https://v.m.chenzhongtech.com/fw/photo/3xburnkmj3auazc
     @handle("chenzhongtech", r"(?:v\.m\.)?chenzhongtech\.com/fw/[A-Za-z\d._?%&+\-=/#]+")
+    # https://m.gifshow.com/fw/photo/3xburnkmj3auazc （移动端作品分享链接）
+    @handle("m.gifshow.com", r"m\.gifshow\.com/fw/photo/[A-Za-z0-9]+/?(?:\?[A-Za-z\d._%&+\-=/]*)?")
     async def _parse_v_kuaishou(self, searched: re.Match[str]):
         # 从匹配对象中获取原始URL
         url = f"https://{searched.group(0)}"
