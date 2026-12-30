@@ -8,7 +8,7 @@
   - Reused parser core under `core/` (based on upstream v1.5.7)
   - Incrementally ported upstream v2.2.1 parsers under `core/v2/`, including its models,
     downloaders and utility modules
-  - Replaced AstrBot message event and send APIs with MaiBot SDK hooks and OneBot HTTP sending
+  - Replaced AstrBot message event and send APIs with MaiBot SDK hooks and messaging capabilities
 
 ## Color2333/maibot-multi-platform-parser
 

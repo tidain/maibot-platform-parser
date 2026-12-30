@@ -8,8 +8,6 @@ import re
 import shutil
 import sys
 import time
-import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +19,18 @@ if str(PLUGIN_DIR) not in sys.path:
     sys.path.insert(0, str(PLUGIN_DIR))
 
 from .core.config import PluginConfig as CorePluginConfig
-from .core.data import DynamicContent, FileContent, GraphicsContent, ImageContent, ParseResult, TextContent, VideoContent
+from .core.data import (
+    DynamicContent,
+    FileContent,
+    GraphicsContent,
+    ImageContent,
+    ParseResult,
+    TextContent,
+    VideoContent,
+)
 from .core.download import Downloader
-from .core.exception import ParseException
 from .core.parsers import BaseParser, BilibiliParser
-from .sender import ApiSettings, get_message, image_segment, send_file, send_group_forward, send_image, send_text, send_video, text_segment
+from .sender import SdkSender
 
 URL_RE = re.compile(r"https?://[^\s\]\)）>\"']+")
 AT_TEXT_RE = re.compile(r"<@!?([^>\s]+)>")
@@ -195,9 +200,9 @@ class ApiConfig(PluginConfigBase):
     __ui_label__ = "API设置"
     __ui_order__ = 5
 
-    host: str = Field(default="127.0.0.1", description="OneBot HTTP API 主机", json_schema_extra={"label": "主机地址", "hint": "OneBot HTTP API 的主机地址", "order": 0})
-    port: int = Field(default=3000, description="OneBot HTTP API 端口", ge=1, le=65535, json_schema_extra={"label": "端口", "hint": "OneBot HTTP API 的端口号", "order": 1})
-    token: str = Field(default="", description="OneBot HTTP API Token", json_schema_extra={"label": "Token", "hint": "OneBot HTTP API 的认证Token，可选", "order": 2})
+    host: str = Field(default="127.0.0.1", description="OneBot HTTP API 主机", json_schema_extra={"label": "主机地址", "hint": "仅用于获取 QQ空间凭据", "order": 0})
+    port: int = Field(default=3000, description="OneBot HTTP API 端口", ge=1, le=65535, json_schema_extra={"label": "端口", "hint": "仅用于获取 QQ空间凭据，请填写 HTTP 端口", "order": 1})
+    token: str = Field(default="", description="OneBot HTTP API Token", json_schema_extra={"label": "Token", "hint": "仅用于获取 QQ空间凭据，可选", "order": 2})
     bot_uin: str = Field(default="", description="发送合并转发节点时使用的 bot QQ", json_schema_extra={"label": "Bot QQ", "hint": "发送合并转发时使用的机器人QQ号，可选", "order": 3})
 
 
@@ -218,11 +223,13 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
     config_model = PluginConfig
     config_reload_subscriptions: tuple[str, ...] = ()
 
-    _downloader: Downloader | None = None
-    _parsers: list[BaseParser] = []
-    _recent: dict[tuple[str, str], float] = {}
-    _inflight: set[tuple[str, str]] = set()
-    _blacklist: set[str] = set()
+    def __init__(self) -> None:
+        super().__init__()
+        self._downloader: Downloader | None = None
+        self._parsers: list[BaseParser] = []
+        self._recent: dict[tuple[str, str], float] = {}
+        self._inflight: set[tuple[str, str]] = set()
+        self._blacklist: set[str] = set()
 
     async def on_load(self) -> None:
         if not self.config.plugin.enabled:
@@ -387,6 +394,15 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         del scope, config_data
         self.ctx.logger.info("Multi platform parser config updated to %s", version)
 
+    @staticmethod
+    def _stream_id(kwargs: dict[str, Any]) -> str:
+        """消息 Hook 通常只提供 message.session_id，命令还会提供 stream_id。"""
+        message = kwargs.get("message") or {}
+        return str(
+            kwargs.get("stream_id") or message.get("session_id")
+            or message.get("stream_id") or kwargs.get("session_id") or ""
+        ).strip()
+
     @HookHandler(
         hook="chat.receive.after_process",
         name="multi_platform_parser_hook",
@@ -402,8 +418,8 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         if not self._is_allowed_group(message):
             return None
 
-        session_id = str(message.get("session_id", "") or self._group_or_user_id(message) or "unknown")
-        if session_id in self._blacklist:
+        stream_id = self._stream_id(kwargs)
+        if not stream_id or stream_id in self._blacklist:
             return None
 
         # 群聊中要求 @机器人：未 @ 自己时直接跳过
@@ -417,7 +433,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         source = self._message_source(message)
         # 引用（回复）消息：拉取被引用消息原文，并入待解析文本
         if self.config.parser.enable_reply_parse:
-            reply_source = await self._reply_source(message)
+            reply_source = await self._reply_source(message, stream_id)
             if reply_source:
                 source = f"{source}\n{reply_source}"
         candidates = self._extract_urls(source)
@@ -438,15 +454,11 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             return None
 
         parser, keyword, searched, url = matched
-        session_id = str(message.get("session_id", "") or self._group_or_user_id(message) or "unknown")
-        if not self._claim_link(session_id, url):
+        if not self._claim_link(stream_id, url):
             return {"action": "abort"} if self.config.parser.block_ai_reply else None
 
         self.ctx.logger.info("Multi platform link detected: %s %s", parser.platform.display_name, url)
-        stream_id = str(kwargs.get("stream_id", "") or "")
-        asyncio.create_task(
-            self._process_task(parser, keyword, searched, url, message, stream_id, session_id)
-        )
+        asyncio.create_task(self._process_task(parser, keyword, searched, url, message, stream_id))
 
         if self.config.parser.block_ai_reply:
             return {"action": "abort"}
@@ -460,7 +472,6 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         url: str,
         message: dict[str, Any],
         stream_id: str,
-        session_id: str,
     ) -> None:
         success = False
         try:
@@ -479,178 +490,57 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
                 result = convert_result(result)
             if not result.url:
                 result.url = url
-            await self._send_result(message, result, stream_id)
-            success = True
+            success = await self._send_result(message, result, stream_id)
         except Exception as exc:
             self.ctx.logger.warning("Multi platform parser failed for %s: %s", url, exc)
-            await self._send_text(f"这个链接解析失败了：{exc}", stream_id, message)
+            await SdkSender(self.ctx, stream_id).text(f"这个链接解析失败了：{exc}")
         finally:
             # 只有成功才进入冷却，失败后可以立即重新尝试
-            self._release_link(session_id, url, success=success)
+            self._release_link(stream_id, url, success=success)
 
-    async def _send_result(self, message: dict[str, Any], result: ParseResult, stream_id: str) -> None:
+    async def _send_result(self, message: dict[str, Any], result: ParseResult, stream_id: str) -> bool:
+        sender = SdkSender(self.ctx, stream_id)
+        cfg = self.config.parser
         media_items = self._flatten_contents(result)
-        skip_header = self.config.parser.video_skip_header and self._is_video_only(media_items)
-        header = "" if skip_header else self._format_header(result)
-        text_nodes: list[list[dict[str, Any]]] = []
-
-        if header:
-            text_nodes.append([text_segment(header)])
-
-        image_nodes: list[list[dict[str, Any]]] = []
+        skip_header = cfg.send_video and cfg.video_skip_header and self._is_video_only(media_items)
+        nodes: list[str | Path] = [] if skip_header else [self._format_header(result)]
         videos: list[VideoContent | DynamicContent] = []
-
-        image_count = 0
         files: list[FileContent] = []
+        image_count = 0
+
         for content in media_items:
             if isinstance(content, TextContent):
                 if content.text and not skip_header:
-                    text_nodes.append([text_segment(self._truncate(content.text, self.config.parser.max_text_chars))])
-            elif isinstance(content, GraphicsContent):
-                if content.text:
-                    image_nodes.append([text_segment(self._truncate(content.text, self.config.parser.max_text_chars))])
-                if self.config.parser.send_images and image_count < self.config.parser.max_images:
-                    path = await content.get_path()
-                    image_nodes.append([image_segment(path)])
-                    image_count += 1
-            elif isinstance(content, ImageContent):
-                if self.config.parser.send_images and image_count < self.config.parser.max_images:
-                    path = await content.get_path()
-                    image_nodes.append([image_segment(path)])
+                    nodes.append(self._truncate(content.text, cfg.max_text_chars))
+            elif isinstance(content, (GraphicsContent, ImageContent)):
+                if isinstance(content, GraphicsContent) and content.text:
+                    nodes.append(self._truncate(content.text, cfg.max_text_chars))
+                if cfg.send_images and image_count < cfg.max_images:
+                    nodes.append(await content.get_path())
                     image_count += 1
             elif isinstance(content, FileContent):
                 files.append(content)
             elif isinstance(content, (VideoContent, DynamicContent)):
                 videos.append(content)
 
-        nodes = text_nodes + image_nodes
-        sent_forward = False
-        # 合并转发条件：通用合并转发开关开启，或Pixiv合并转发开关开启
-        use_forward = self.config.parser.use_forward_for_multi
-        if result.platform.name == "pixiv" and self.config.parser.pixiv_use_forward:
-            use_forward = True
-        if use_forward and len(nodes) > 1:
-            self.ctx.logger.info("尝试合并转发: %d 个节点", len(nodes))
-            sent_forward = await self._send_forward_via_sdk(nodes, stream_id, message)
-            if not sent_forward:
-                self.ctx.logger.warning("合并转发失败，回退为逐条发送")
-
-        if not sent_forward:
-            if header:
-                await self._send_text(header, stream_id, message)
-            for node in image_nodes:
-                segment = node[0]
-                if segment.get("type") == "text":
-                    await self._send_text(segment["data"]["text"], stream_id, message)
-                elif segment.get("type") == "image":
-                    path = self._path_from_file_segment(segment)
-                    await self._send_image(path, stream_id, message)
-
-        if self.config.parser.send_video:
-            for video in videos[:1]:
-                path = await video.get_path()
-                await send_video(message, path, self.config.api)
-
-        for file_content in files:
-            path = await file_content.get_path()
-            await send_file(message, path, file_content.name, self.config.api)
-
-        # 如果是 Pixiv 解析且图片已混淆，发送解密提示
-        if result.platform.name == "pixiv" and result.extra.get("encrypted"):
-            decrypt_url = "https://nj-1307802825.cos-website.ap-nanjing.myqcloud.com/hunxiao//"
-            decrypt_msg = f"图片已混淆加密，访问 {decrypt_url} 上传图片即可解除混淆查看原图"
-            await self._send_text(decrypt_msg, stream_id, message)
-
-    async def _send_text(self, text: str, stream_id: str, message: dict[str, Any]) -> None:
-        """通过 SDK 发送文本消息。SDK 失败或 stream_id 为空时回退到 OneBot HTTP。"""
-        if stream_id:
-            try:
-                result = await self.ctx.send.text(text, stream_id)
-                sent = result if isinstance(result, bool) else bool(result.get("sent", False)) if isinstance(result, dict) else bool(result)
-                if sent:
-                    return
-                self.ctx.logger.warning("SDK send.text 返回 False，回退到 OneBot HTTP")
-            except Exception as exc:
-                self.ctx.logger.warning("SDK send.text 异常，回退到 OneBot HTTP: %s", exc)
-        await send_text(message, text, self.config.api)
-
-    async def _send_image(self, path: Path, stream_id: str, message: dict[str, Any]) -> None:
-        """通过 SDK 发送图片（base64）。SDK 失败或 stream_id 为空时回退到 OneBot HTTP。"""
-        if stream_id:
-            try:
-                image_b64 = await asyncio.to_thread(self._read_file_as_base64, path)
-                result = await self.ctx.send.image(image_b64, stream_id)
-                sent = result if isinstance(result, bool) else bool(result.get("sent", False)) if isinstance(result, dict) else bool(result)
-                if sent:
-                    return
-                self.ctx.logger.warning("SDK send.image 返回 False，回退到 OneBot HTTP")
-            except Exception as exc:
-                self.ctx.logger.warning("SDK send.image 异常，回退到 OneBot HTTP: %s", exc)
-        await send_image(message, path, self.config.api)
-
-    async def _send_text_safe(self, text: str, stream_id: str) -> None:
-        """命令处理器专用：通过 SDK 发送文本，失败时仅记录日志（无 HTTP fallback）。"""
-        if not stream_id:
-            return
-        try:
-            await self.ctx.send.text(text, stream_id)
-        except Exception as exc:
-            self.ctx.logger.warning("命令回复发送失败: %s", exc)
-
-    async def _send_image_safe(self, image_b64: str, stream_id: str) -> None:
-        """命令处理器专用：通过 SDK 发送图片，失败时仅记录日志（无 HTTP fallback）。"""
-        if not stream_id:
-            return
-        try:
-            await self.ctx.send.image(image_b64, stream_id)
-        except Exception as exc:
-            self.ctx.logger.warning("命令图片发送失败: %s", exc)
-
-    async def _send_forward_via_sdk(self, nodes: list[list[dict[str, Any]]], stream_id: str, message: dict[str, Any]) -> bool:
-        """通过 SDK 发送合并转发消息，图片转为 base64。SDK 失败时回退到 OneBot HTTP。"""
-        # 先尝试 SDK
-        if stream_id:
-            forward_messages: list[dict[str, Any]] = []
-            for node in nodes:
-                content: list[dict[str, Any]] = []
-                for seg in node:
-                    if seg.get("type") == "image":
-                        path = self._path_from_file_segment(seg)
-                        image_b64 = await asyncio.to_thread(self._read_file_as_base64, path)
-                        content.append({"type": "image", "data": {"file": f"base64://{image_b64}"}})
-                    elif seg.get("type") == "text":
-                        content.append(seg)
-                forward_messages.append({
-                    "type": "node",
-                    "data": {
-                        "name": "麦麦解析",
-                        "uin": self.config.api.bot_uin or "10000",
-                        "content": content,
-                    },
-                })
-
-            try:
-                result = await self.ctx.send.forward(forward_messages, stream_id)
-                # 处理 bool 或 SendResult 返回值
-                sent = result if isinstance(result, bool) else bool(result.get("sent", False)) if isinstance(result, dict) else bool(result)
-                if sent:
-                    return True
-                self.ctx.logger.warning("SDK 合并转发返回 False，回退到 OneBot HTTP: stream_id=%s, result=%s", stream_id, result)
-            except Exception as exc:
-                self.ctx.logger.warning("SDK 合并转发发送异常，回退到 OneBot HTTP: %s", exc)
-
-        # 回退到 OneBot HTTP
-        try:
-            return await send_group_forward(message, nodes, self.config.api)
-        except Exception as exc:
-            self.ctx.logger.warning("OneBot HTTP 合并转发也失败: %s", exc)
+        use_forward = cfg.use_forward_for_multi or (result.platform.name == "pixiv" and cfg.pixiv_use_forward)
+        forward_as = None
+        if use_forward:
+            forward_as = self.config.api.bot_uin or self._resolve_self_id(message) or "10000"
+        if not await sender.send_nodes(nodes, forward_as=forward_as):
             return False
 
-    @staticmethod
-    def _read_file_as_base64(path: Path) -> str:
-        """读取文件并返回 base64 编码字符串。"""
-        with open(path, "rb") as f:
-            return base64.b64encode(f.read()).decode()
+        if cfg.send_video and videos and not await sender.video(await videos[0].get_path()):
+            return False
+
+        for file_content in files:
+            if not await sender.file(await file_content.get_path(), file_content.name):
+                return False
+
+        if result.platform.name == "pixiv" and result.extra.get("encrypted"):
+            decrypt_url = "https://nj-1307802825.cos-website.ap-nanjing.myqcloud.com/hunxiao//"
+            return await sender.text(f"图片已混淆加密，访问 {decrypt_url} 上传图片即可解除混淆查看原图")
+        return True
 
     def _build_core_config(self) -> CorePluginConfig:
         data_dir = self._data_dir()
@@ -824,8 +714,10 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             if not isinstance(seg, dict):
                 continue
             data = seg.get("data", {})
-            if isinstance(data, dict):
-                for key in ("url", "source_url", "jumpUrl", "content"):
+            if isinstance(data, str) and seg.get("type") == "text":
+                parts.append(data)
+            elif isinstance(data, dict):
+                for key in ("text", "url", "source_url", "jumpUrl", "content"):
                     value = data.get(key)
                     if value:
                         parts.append(str(value))
@@ -836,7 +728,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         message_info = message.get("message_info", {})
         if not isinstance(message_info, dict):
             message_info = {}
-        candidate = message.get("self_id") or message_info.get("self_id")
+        candidate = message.get("self_id") or message_info.get("self_id") or message.get("account_id")
         if candidate:
             return str(candidate)
         for key in ("bot_self_info", "self_info", "bot_info"):
@@ -848,6 +740,8 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
 
     def _is_at_me(self, message: dict[str, Any]) -> bool:
         """判断本条消息是否 @ 了机器人。"""
+        if message.get("is_at") or message.get("is_mentioned"):
+            return True
         self_id = self._resolve_self_id(message)
         mentioned: set[str] = set()
         for seg in message.get("raw_message", []) or []:
@@ -856,7 +750,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             stype = str(seg.get("type", "") or "").lower()
             data = seg.get("data", {}) if isinstance(seg.get("data"), dict) else {}
             if stype == "at":
-                for key in ("qq", "user_id", "at_user_id"):
+                for key in ("target_user_id", "qq", "user_id", "at_user_id"):
                     value = data.get(key)
                     if value is not None and str(value) not in ("all", "0"):
                         mentioned.add(str(value))
@@ -870,43 +764,32 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             return True
         return self_id in mentioned
 
-    async def _reply_source(self, message: dict[str, Any]) -> str:
-        """找到 Reply 段并通过 OneBot get_msg 拉取被引用消息，返回其中可解析文本/URL。"""
-        reply_id: str | None = None
+    async def _reply_source(self, message: dict[str, Any], stream_id: str) -> str:
+        """优先使用引用预览，缺少链接时只查询当前聊天流的原消息。"""
+        reply_id = message.get("reply_to")
         for seg in message.get("raw_message", []) or []:
             if not isinstance(seg, dict):
                 continue
             stype = str(seg.get("type", "") or "").lower()
             if stype in ("reply", "quote"):
                 data = seg.get("data", {}) if isinstance(seg.get("data"), dict) else {}
-                for key in ("id", "reply_to", "message_id"):
+                preview = str(data.get("target_message_content") or "")
+                if self._extract_urls(preview):
+                    return preview
+                for key in ("target_message_id", "id", "reply_to", "message_id"):
                     value = data.get(key)
                     if value:
                         reply_id = str(value)
                         break
-            if reply_id:
                 break
         if not reply_id:
             return ""
-        chain = await get_message(reply_id, self.config.api)
-        if not chain:
+        try:
+            original = await self.ctx.message.get_by_id(str(reply_id), stream_id=stream_id)
+        except Exception as exc:
+            self.ctx.logger.warning("MaiBot 查询引用消息失败: %s", exc)
             return ""
-        parts: list[str] = []
-        for seg in chain:
-            if not isinstance(seg, dict):
-                continue
-            data = seg.get("data", {}) if isinstance(seg.get("data"), dict) else {}
-            stype = str(seg.get("type", "") or "").lower()
-            if stype == "text":
-                value = data.get("text")
-                if value:
-                    parts.append(str(value))
-            else:
-                for key in ("url", "source_url", "jumpUrl", "content"):
-                    value = data.get(key)
-                    if value:
-                        parts.append(str(value))
-        return "\n".join(parts)
+        return self._message_source(original) if isinstance(original, dict) else ""
 
     def _extract_urls(self, text: str) -> list[str]:
         seen: set[str] = set()
@@ -950,23 +833,12 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         if interval > 0:
             self._recent[key] = time.time() + interval
 
-    def _group_or_user_id(self, message: dict[str, Any]) -> str | None:
-        return self._get_group_id(message) or self._get_user_id(message)
-
     @staticmethod
     def _truncate(text: str, max_chars: int) -> str:
         text = str(text or "").strip()
         if len(text) <= max_chars:
             return text
         return text[: max(0, max_chars - 1)].rstrip() + "…"
-
-    @staticmethod
-    def _path_from_file_segment(segment: dict[str, Any]) -> Path:
-        file_value = str(segment.get("data", {}).get("file", ""))
-        if file_value.startswith("file://"):
-            parsed = urllib.parse.urlparse(file_value)
-            return Path(urllib.request.url2pathname(parsed.path))
-        return Path(file_value)
 
     @staticmethod
     def _get_group_id(message: dict[str, Any]) -> str | None:
@@ -998,65 +870,68 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
     @Command("open_parser", pattern=r"^开启解析$")
     async def open_parser(self, **kwargs):
         """开启当前会话的解析（仅管理员）"""
-        stream_id = str(kwargs.get("stream_id", "") or "")
+        stream_id = self._stream_id(kwargs)
+        sender = SdkSender(self.ctx, stream_id)
         user_id = self._get_user_id(kwargs) or ""
         if not self._is_admin(user_id):
-            await self._send_text_safe("权限不足，只有管理员可以执行此命令", stream_id)
+            await sender.text("权限不足，只有管理员可以执行此命令")
             return True, "权限不足", 2
         if stream_id and stream_id in self._blacklist:
             self._blacklist.remove(stream_id)
-            await self._send_text_safe("当前会话的解析已开启", stream_id)
+            await sender.text("当前会话的解析已开启")
         else:
-            await self._send_text_safe("当前会话的解析本来就是开启的", stream_id)
+            await sender.text("当前会话的解析本来就是开启的")
         return True, "已处理", 2
 
     @Command("close_parser", pattern=r"^关闭解析$")
     async def close_parser(self, **kwargs):
         """关闭当前会话的解析（仅管理员）"""
-        stream_id = str(kwargs.get("stream_id", "") or "")
+        stream_id = self._stream_id(kwargs)
+        sender = SdkSender(self.ctx, stream_id)
         user_id = self._get_user_id(kwargs) or ""
         if not self._is_admin(user_id):
-            await self._send_text_safe("权限不足，只有管理员可以执行此命令", stream_id)
+            await sender.text("权限不足，只有管理员可以执行此命令")
             return True, "权限不足", 2
         if stream_id and stream_id not in self._blacklist:
             self._blacklist.add(stream_id)
-            await self._send_text_safe("当前会话的解析已关闭", stream_id)
+            await sender.text("当前会话的解析已关闭")
         else:
-            await self._send_text_safe("当前会话的解析本来就是关闭的", stream_id)
+            await sender.text("当前会话的解析本来就是关闭的")
         return True, "已处理", 2
 
     @Command("login_bilibili", pattern=r"^(登录B站|blogin|登录b站)$")
     async def login_bilibili(self, **kwargs):
         """扫码登录B站（仅管理员）"""
-        stream_id = str(kwargs.get("stream_id", "") or "")
+        stream_id = self._stream_id(kwargs)
+        sender = SdkSender(self.ctx, stream_id)
         user_id = self._get_user_id(kwargs) or ""
         if not self._is_admin(user_id):
-            await self._send_text_safe("权限不足，只有管理员可以执行此命令", stream_id)
+            await sender.text("权限不足，只有管理员可以执行此命令")
             return True, "权限不足", 2
         parser = self._get_bilibili_parser()
         if not parser:
-            await self._send_text_safe("B站解析器未启用，请在配置中启用 bilibili 平台", stream_id)
+            await sender.text("B站解析器未启用，请在配置中启用 bilibili 平台")
             return True, "B站解析器未启用", 2
         try:
             qrcode = await parser.login.login_with_qrcode()
-            import base64
             qrcode_b64 = base64.b64encode(qrcode).decode()
-            await self._send_image_safe(qrcode_b64, stream_id)
+            await sender.image(qrcode_b64)
             async for msg in parser.login.check_qr_state():
-                await self._send_text_safe(msg, stream_id)
+                await sender.text(msg)
             return True, "登录流程已完成", 2
         except Exception as exc:
             self.ctx.logger.warning("B站登录失败: %s", exc)
-            await self._send_text_safe(f"登录失败: {exc}", stream_id)
+            await sender.text(f"登录失败: {exc}")
             return True, f"登录失败: {exc}", 2
 
     @Command("login_xiaoheihe", pattern=r"^(登录小黑盒|登录黑盒)$")
     async def login_xiaoheihe(self, **kwargs):
         """扫码登录小黑盒（仅管理员）"""
-        stream_id = str(kwargs.get("stream_id", "") or "")
+        stream_id = self._stream_id(kwargs)
+        sender = SdkSender(self.ctx, stream_id)
         user_id = self._get_user_id(kwargs) or ""
         if not self._is_admin(user_id):
-            await self._send_text_safe("权限不足，只有管理员可以执行此命令", stream_id)
+            await sender.text("权限不足，只有管理员可以执行此命令")
             return True, "权限不足", 2
 
         parser = next(
@@ -1064,9 +939,7 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
         )
         login_flow = getattr(parser, "login_flow", None) if parser else None
         if login_flow is None:
-            await self._send_text_safe(
-                "小黑盒解析器未启用，或当前版本不支持扫码登录", stream_id
-            )
+            await sender.text("小黑盒解析器未启用，或当前版本不支持扫码登录")
             return True, "小黑盒解析器不可用", 2
 
         from .core.v2.models import LoginEvent, LoginStatus
@@ -1083,28 +956,20 @@ class MultiPlatformParserPlugin(MaiBotPlugin):
             async for event in login_flow():
                 if isinstance(event, LoginEvent):
                     if event.status == LoginStatus.QR_READY and event.qr_code:
-                        await self._send_image_safe(
-                            base64.b64encode(event.qr_code).decode(), stream_id
-                        )
-                        await self._send_text_safe(
-                            "请使用小黑盒 App 扫描上方二维码登录", stream_id
-                        )
+                        await sender.image(base64.b64encode(event.qr_code).decode())
+                        await sender.text("请使用小黑盒 App 扫描上方二维码登录")
                     else:
-                        await self._send_text_safe(
-                            self._login_status_text("小黑盒", event.status), stream_id
-                        )
+                        await sender.text(self._login_status_text("小黑盒", event.status))
                     if event.status in stop_status:
                         break
                 else:
                     path = self._save_login_cookies("xiaoheihe", event.cookies)
-                    await self._send_text_safe(
-                        f"小黑盒登录成功，Cookie 已保存为 {path.name}", stream_id
-                    )
+                    await sender.text(f"小黑盒登录成功，Cookie 已保存为 {path.name}")
                     break
             return True, "登录流程已完成", 2
         except Exception as exc:
             self.ctx.logger.warning("小黑盒登录失败: %s", exc)
-            await self._send_text_safe(f"小黑盒登录失败：{exc}", stream_id)
+            await sender.text(f"小黑盒登录失败：{exc}")
             return True, f"登录失败: {exc}", 2
 
     @staticmethod
