@@ -57,10 +57,16 @@
 - 米游社（公开帖子图文与视频）、微视（公开视频）、腾讯频道（公开帖子）、番茄小说（作品页）
 - 贴吧（帖子首帖图文与视频，支持 yt-dlp 下载 m3u8 视频）
 
+### 小黑盒帖子
+
+支持 App 分享链接（`/v3/bbs/app/api/web/share`）、移动分享页（`/bbs/post_share`）和网页链接（`/app/bbs/link/...`）。插件按帖子 ID 请求小黑盒移动分享视图，公开帖子可先留空 Cookie。
+
+若平台要求登录或人机验证，请管理员私聊机器人发送 `登录小黑盒` 扫码登录，或在网页完成验证后更新 `[cookies].xiaoheihe`。手填的 Cookie 优先于扫码结果。请勿将 Cookie 发到群里。
+
 ### 群聊@响应与引用消息解析
 
 - **群聊仅被@才响应**：群聊消息只有 @ 机器人时才会触发解析，私聊不受影响。由 `require_at_in_group` 控制，默认开启。
-- **引用消息解析**：开启 `enable_reply_parse` 后，可以引用（回复）一条含链接的消息并 @ 机器人，插件会通过 OneBot `get_msg` 接口拉取被引用消息原文并解析其中的链接。默认关闭。
+- **引用消息解析**：开启 `enable_reply_parse` 后，可以引用（回复）一条含链接的消息并 @ 机器人，插件会先检查引用预览。若预览中没有链接，则使用 `ctx.message.get_by_id()` 在当前聊天流中查询原消息。默认关闭。
 
 ### Pixiv 图片混淆功能
 
@@ -78,9 +84,7 @@
 > 将加密图片上传到解密工具即可还原为原始图片。
 
 其他特性：
-- 文本/图片/合并转发优先通过 MaiBot SDK（`ctx.send.*`）发送，享受 SDK 的权限校验与频率控制
-- SDK 调用失败时自动回退到 OneBot HTTP API，确保消息发送可靠性
-- 视频和文件因 SDK 暂不支持，通过 OneBot HTTP API 直接发送（需配置 `[api]` 中的 host/port/token）
+- 解析结果统一通过 MaiBot SDK 发送
 - 群白名单、去重冷却、媒体大小限制
 - 去重冷却在解析并发送成功后才开始计时，解析或发送失败可立即重试
 - B站 DASH 音视频分轨下载前会先探测总大小，超过限制直接提示，不会白下载
@@ -88,21 +92,16 @@
 - 支持代理配置
 - 支持 Cookie 配置以解锁更多内容
 
-### 消息发送机制与回退策略
+### 消息发送
 
-插件采用「SDK 优先，HTTP 兜底」的双重保险策略：
+插件使用 MaiBot 提供的聊天流 ID 回复原会话。群聊和私聊均无需配置 OneBot HTTP 发送端口。升级后请重新加载插件，并确认已授予所用的 SDK 能力。
 
-| 消息类型 | 主通道（SDK） | 回退通道（OneBot HTTP） | 说明 |
-|---------|-------------|----------------------|------|
-| 文本消息 | `ctx.send.text()` | `send_group_msg`/`send_private_msg` | SDK 异常或返回 False 时自动回退 |
-| 图片消息 | `ctx.send.image()` | `send_group_msg`/`send_private_msg` | SDK 异常或返回 False 时自动回退 |
-| 合并转发 | `ctx.send.forward()` | `send_group_forward_msg`/`send_private_forward_msg` | SDK 异常或返回 False 时自动回退 |
-| 视频消息 | —（SDK 不支持） | `send_group_msg`/`send_private_msg` | 仅 OneBot HTTP |
-| 文件上传 | —（SDK 不支持） | `upload_group_file`/`upload_private_file` | 仅 OneBot HTTP |
-
-> **注意**：SDK 发送失败时会在日志中输出 `SDK send.* 异常/返回 False，回退到 OneBot HTTP` 警告，便于排查问题。命令处理器（开启/关闭解析、B站登录）仅使用 SDK，失败时记录日志但不回退（命令场景无 message context 可用于 HTTP 回退）。
-
-> **关于 manifest 能力声明**：插件在 `_manifest.json` 中声明了 `send.text`、`send.image`、`send.forward` 三个 SDK 能力，覆盖文本、图片、合并转发三种消息类型。视频消息和文件上传因 SDK 暂不支持对应接口，直接通过 OneBot HTTP API 发送，**不受 manifest 能力声明约束**。这意味着插件实际具备的视频/文件发送能力超出了 manifest 声明范围，这是当前 SDK 能力限制下的折中方案。
+| 消息类型 | MaiBot SDK 接口 | 说明 |
+|---------|-------------|------|
+| 文字、图片 | `send.text`、`send.image` | 图片使用 Base64 |
+| 合并转发 | `send.forward` | 转发失败时按原顺序逐条发送图文 |
+| 视频、文件 | `send.custom` | 需要适配器支持对应消息类型，且发送端能读取插件缓存的本地文件 |
+| 引用消息查询 | `message.get_by_id` | 仅在启用引用解析且需要查询原消息时调用 |
 
 ## 命令
 
@@ -252,6 +251,7 @@ download_retry_times = 1    # 下载重试次数
 bilibili = ""               # B站 Cookie（可选）
 douyin = ""                 # 抖音 Cookie（可选）
 xhs = ""                    # 小红书 Cookie（可选）
+xiaoheihe = ""              # 小黑盒 Cookie（留空时使用扫码登录结果）
 # ... 其他平台 Cookie
 pixiv = ""                  # Pixiv Cookie（必填，否则无法解析）
 allcpp = ""                 # CPP无差别 Cookie（可选，配置后可解析试阅图集）
@@ -262,12 +262,14 @@ tieba = ""                  # 贴吧 Cookie（可选，部分帖子需登录后�
 
 ### API 配置
 
+仅 QQ 空间凭据查询使用 `host`、`port` 和 `token`。若使用此功能，请填写 SnowLuma HTTP 端口。把 HTTP 请求发到 WebSocket 端口可能返回 `426 Upgrade Required`。
+
 ```toml
 [api]
-host = "127.0.0.1"          # OneBot HTTP API 主机
-port = 3000                 # OneBot HTTP API 端口
-token = ""                  # OneBot HTTP API Token
-bot_uin = ""                # 发送合并转发节点时使用的 bot QQ
+host = "127.0.0.1"          # SnowLuma HTTP 主机
+port = 3000                 # SnowLuma HTTP 端口
+token = ""                  # SnowLuma HTTP Token
+bot_uin = ""                # 转发节点的机器人 QQ，默认从消息获取
 ```
 
 ## 依赖
@@ -280,7 +282,9 @@ bot_uin = ""                # 发送合并转发节点时使用的 bot QQ
 | `msgspec` | 高性能 JSON 解析 |
 | `yt-dlp` | YouTube/TikTok 等视频下载 |
 | `bilibili-api-python` | B站 API 调用 |
-| `curl_cffi` | 小黑盒/iwara/知乎请求（绕过反爬） |
+| `aiohttp` | 小黑盒等平台的异步请求和下载 |
+| `numpy` | Pixiv 图片处理 |
+| `curl_cffi` | iwara、知乎等平台的请求 |
 | `tqdm` | 下载进度条 |
 | `beautifulsoup4` | 微博/NGA/Twitter/知乎 HTML 解析 |
 | `apscheduler` | 缓存清理定时任务 |

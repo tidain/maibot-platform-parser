@@ -23,6 +23,16 @@
   "dependencies": [
     {
       "type": "python_package",
+      "name": "aiohttp",
+      "version_spec": ">=3.12.0"
+    },
+    {
+      "type": "python_package",
+      "name": "numpy",
+      "version_spec": ">=1.24.0"
+    },
+    {
+      "type": "python_package",
       "name": "aiofiles",
       "version_spec": ">=25.1.0"
     },
@@ -95,7 +105,9 @@
   "capabilities": [
     "send.text",
     "send.image",
-    "send.forward"
+    "send.forward",
+    "send.custom",
+    "message.get_by_id"
   ],
   "i18n": {
     "default_locale": "zh-CN"

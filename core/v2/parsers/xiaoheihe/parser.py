@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 from ...config import PluginConfig
-from ...constants import COMMON_HEADER
+from ...constants import COMMON_HEADER, IOS_HEADER
 from ...downloaders import AiohttpDownloader, YtDlpDownloader
 from ...exception import (
     ContentUnavailableError,
@@ -26,7 +26,7 @@ from ...models import (
 from ...utils.live_photo import live_photo
 from ..base import BaseParser, handle
 from . import game, post
-from .constants import API_BASE_URL, V4_DATA, V4_EP
+from .constants import API_BASE_URL
 from .login import XiaoheiheLogin
 from .signature import sign_path
 
@@ -66,7 +66,7 @@ class XiaoheiheParser(BaseParser):
         if cookies[:7].casefold() == "cookie:":
             cookies = cookies[7:].strip()
         if "\r" in cookies or "\n" in cookies:
-            raise LoginRequiredError("Invalid Xiaoheihe Cookie header")
+            raise LoginRequiredError("小黑盒 Cookie 格式无效")
         return {"cookie": cookies} if cookies else {}
 
     @handle(
@@ -84,7 +84,8 @@ class XiaoheiheParser(BaseParser):
     )
     @handle(
         "api.xiaoheihe.cn/v3/bbs/app/api/web/share",
-        r"api\.xiaoheihe\.cn/v3/bbs/app/api/web/share\?[A-Za-z0-9._%&+=/#@?;-]*link_id=(?P<link_id>[0-9a-z]+)",
+        r"(?<![\w.@/-])(?:https?://)?api\.xiaoheihe\.cn/v3/bbs/app/api/web/share"
+        r"\?(?:[^&#\s<>\"']*&)*?(?:amp;)?link_id=(?P<link_id>[0-9A-Za-z]+)",
     )
     async def _parse_bbs_share(self, searched: re.Match[str]):
         return await self._parse_bbs_by_link_id(searched.group("link_id"))
@@ -108,11 +109,7 @@ class XiaoheiheParser(BaseParser):
         )
 
     async def _parse_bbs_by_link_id(self, link_id: str):
-        cookie_headers = self._cookie_headers
-        request_ctx = await self._build_request_context(
-            cookie_headers.get("cookie", "")
-        )
-        payload = await self._fetch_link_tree(link_id, request_ctx, cookie_headers)
+        payload = await self._fetch_link_tree(link_id)
         link = self._extract_link(payload)
 
         title = post.clean_text(str(link.get("title") or "")) or None
@@ -263,72 +260,11 @@ class XiaoheiheParser(BaseParser):
             },
         )
 
-    async def _build_request_context(self, cookie_header: str) -> dict[str, str]:
-        """Resolve the account and device details for a post request.
-
-        Args:
-            cookie_header: Cookie header captured when the parse started.
-
-        Returns:
-            The account ID, device ID, and device token for the request.
-        """
-        try:
-            cookies = SimpleCookie(cookie_header)
-        except CookieError:
-            raise LoginRequiredError("Invalid Xiaoheihe Cookie header") from None
-        token_cookie = cookies.get("x_xhh_tokenid")
-        token = token_cookie.value if token_cookie else None
-        device_id = None
-        if token and token.startswith("B"):
-            device_id = token[1:]
-
-        if not token:
-            token, device_id = await self._fetch_xhh_tokenid()
-
-        if not token:
-            raise ParseException("获取小黑盒 x_xhh_tokenid 失败")
-
-        return {
-            "x_xhh_tokenid": token,
-            "device_id": device_id or "",
-            "heybox_id": cookies["heybox_id"].value if "heybox_id" in cookies else "",
-        }
-
     @classmethod
     def _canonical_game_web_url(cls, appid: str, game_type: str) -> str:
         return (
             f"{cls.BASE_URL}/app/topic/game/{game_type.strip().lower() or 'pc'}/{appid}"
         )
-
-    async def _fetch_xhh_tokenid(self) -> tuple[str, str | None]:
-        device_id = await self._fetch_device_id()
-        if not device_id:
-            raise ParseException("小黑盒 deviceprofile 未返回 deviceId")
-        return f"B{device_id}", device_id
-
-    async def _fetch_device_id(self) -> str | None:
-        request_body = {
-            "appId": "heybox_website",
-            "organization": "0yD85BjYvGFAvHaSQ1mc",
-            "ep": V4_EP,
-            "data": V4_DATA,
-            "os": "web",
-            "encode": 5,
-            "compress": 2,
-        }
-        async with self.session.post(
-            "https://fp-it.portal101.cn/deviceprofile/v4",
-            json=request_body,
-            headers=self.headers,
-        ) as response:
-            try:
-                # This endpoint serves JSON as text/plain.
-                payload = await response.json(content_type=None)
-            except ValueError as exc:
-                raise ParseException("小黑盒 deviceprofile 接口返回非 JSON") from exc
-        detail = payload.get("detail") if isinstance(payload, dict) else None
-        device_id = detail.get("deviceId") if isinstance(detail, dict) else None
-        return str(device_id) if device_id else None
 
     async def _fetch_game_intro(self, steam_appid: int) -> dict[str, Any]:
         cookie_headers = self._cookie_headers
@@ -347,36 +283,46 @@ class XiaoheiheParser(BaseParser):
         result = payload.get("result")
         return result if isinstance(result, dict) else {}
 
-    async def _fetch_link_tree(
-        self, link_id: str, request_ctx: dict[str, str], cookie_headers: dict[str, str]
-    ) -> dict[str, Any]:
-        sig = sign_path("/bbs/app/link/tree")
+    async def _fetch_link_tree(self, link_id: str) -> dict[str, Any]:
+        """使用移动分享页的公开帖子视图，只传帖子 ID，不转发分享跟踪参数。"""
+        path = "/bbs/app/link/tree"
+        cookie_headers = self._cookie_headers
         params = {
-            "os_type": "web",
-            "app": "heybox",
-            "client_type": "web",
             "version": "999.0.4",
-            "web_version": "2.5",
-            "x_client_type": "web",
-            "x_app": "heybox_website",
-            "heybox_id": request_ctx["heybox_id"],
-            "x_os_type": "Windows",
-            "device_info": "Chrome",
-            "device_id": request_ctx.get("device_id", ""),
             "link_id": link_id,
-            "owner_only": "1",
-            **sig,
+            "is_share": "1",
+            "offset": "0",
+            "limit": "3",
+            "use_concept_type": "",
+            "x_app": "heybox_website",
+            "web_version": "2.5",
+            "app": "heybox",
+            "os_type": "web",
+            "x_client_type": "weboutapp",
+            "x_os_type": "iOS",
+            **sign_path(path),
         }
+        if cookie_headers:
+            try:
+                cookies = SimpleCookie(cookie_headers["cookie"])
+            except CookieError:
+                raise LoginRequiredError("小黑盒 Cookie 格式无效") from None
+            if "heybox_id" in cookies:
+                params["heybox_id"] = cookies["heybox_id"].value
 
         async with self.session.get(
-            f"{API_BASE_URL}/bbs/app/link/tree",
+            f"{API_BASE_URL}{path}",
             params=params,
-            cookies={"x_xhh_tokenid": request_ctx["x_xhh_tokenid"]},
-            headers={**self.headers, **cookie_headers},
-            allow_redirects=not cookie_headers,
+            headers={
+                **self.headers,
+                **IOS_HEADER,
+                "referer": f"{self.BASE_URL}/bbs/post_share?link_id={link_id}",
+                **cookie_headers,
+            },
+            allow_redirects=False,
         ) as response:
             if response.status == 401:
-                raise LoginRequiredError("Xiaoheihe requires valid Cookie credentials")
+                raise LoginRequiredError("请管理员私聊发送「登录小黑盒」或更新小黑盒 Cookie")
             try:
                 payload = await response.json(content_type=None)
             except ValueError as exc:
@@ -385,7 +331,9 @@ class XiaoheiheParser(BaseParser):
             raise ParseException("小黑盒 link/tree 接口返回的数据格式无效")
         status = payload.get("status")
         if status == "show_captcha":
-            raise VerificationRequiredError("小黑盒要求完成验证码验证后才能访问帖子")
+            raise VerificationRequiredError(
+                "小黑盒要求人机验证，请在小黑盒网页完成验证后更新 Cookie，或请管理员私聊发送「登录小黑盒」"
+            )
         if status != "ok":
             message = payload.get("msg")
             if isinstance(message, str) and "私密内容" in message:

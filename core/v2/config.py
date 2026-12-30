@@ -157,5 +157,12 @@ class PluginConfig:
         self._cookies = cookie_map
 
     def get_cookies(self, platform: str) -> str:
-        """返回指定平台配置的手动 Cookie 文本。"""
-        return self._cookies.get(platform, "")
+        """手填 Cookie 优先。每次读取扫码结果，让新登录的凭据立即生效。"""
+        configured = self._cookies.get(platform, "").strip()
+        if configured:
+            return configured
+        path = self.cookie_dir / f"{platform}_saved_cookies.txt"
+        try:
+            return path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            return ""
